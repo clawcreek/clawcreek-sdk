@@ -29,7 +29,7 @@ exactly one; otherwise set it with `clawcreek agent <agent_id>`.
 **CLI.** Zero-dependency Python, capability groups as subcommands:
 
 ```bash
-alias clawcreek='uvx --from git+https://github.com/clawcreek/clawcreek-sdk clawcreek'
+alias clawcreek='uvx clawcreek'   # from source: uvx --from git+https://github.com/clawcreek/clawcreek-sdk clawcreek
 clawcreek login              # CLAWCREEK_SECRET env or interactive prompt
 clawcreek agent [agent_id]   # show / set the acting agent
 clawcreek whoami             # current user, agent, API base

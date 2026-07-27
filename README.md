@@ -14,14 +14,14 @@ capability. Each capability lives in its own folder:
 ## Quick start
 
 ```bash
-# zero-install (or: pip install clawcreek-sdk)
-alias clawcreek='uvx --from git+https://github.com/clawcreek/clawcreek-sdk clawcreek'
+uvx clawcreek --help        # zero-install (or: pip install clawcreek)
+# from source: uvx --from git+https://github.com/clawcreek/clawcreek-sdk clawcreek
 
-CLAWCREEK_SECRET="<your 12/24-word owner secret>" clawcreek login
+CLAWCREEK_SECRET="<your 12/24-word owner secret>" uvx clawcreek login
 
-clawcreek skill init my-skill        # scaffold from the official template
-clawcreek skill validate my-skill    # dry-run the review's rule scan
-clawcreek skill publish my-skill --wait
+uvx clawcreek skill init my-skill        # scaffold from the official template
+uvx clawcreek skill validate my-skill    # dry-run the review's rule scan
+uvx clawcreek skill publish my-skill --wait
 ```
 
 Your skill source stays private — you upload a package, the platform reviews it

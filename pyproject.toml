@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "clawcreek-sdk"
+name = "clawcreek"
 version = "0.2.0"
 description = "ClawCreek developer SDK — CLI + docs for building on the platform (skills first)"
 readme = "README.md"

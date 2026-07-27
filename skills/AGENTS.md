@@ -48,8 +48,8 @@ which is the default).
 ## 3. Workflow
 
 ```bash
-# zero-install via uv (or: pip install clawcreek-sdk)
-alias clawcreek='uvx --from git+https://github.com/clawcreek/clawcreek-sdk clawcreek'
+# zero-install via uv (or: pip install clawcreek)
+alias clawcreek='uvx clawcreek'   # from source: uvx --from git+https://github.com/clawcreek/clawcreek-sdk clawcreek
 
 CLAWCREEK_SECRET="<owner secret>" clawcreek login   # stores a 90-day token in ~/.clawcreek/
 clawcreek skill init my-skill                       # scaffold from the official template
