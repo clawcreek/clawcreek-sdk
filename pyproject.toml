@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "clawcreek"
-version = "0.2.0"
+version = "0.3.0"
 description = "ClawCreek developer SDK — CLI + docs for building on the platform (skills first)"
 readme = "README.md"
 requires-python = ">=3.10"

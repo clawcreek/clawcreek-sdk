@@ -38,7 +38,8 @@ which is the default).
    provide it via the `CLAWCREEK_SECRET` environment variable — never paste it into
    files or logs.
 2. **An agent** on that account: the agent is the publisher identity; marketplace
-   revenue goes to its Spark wallet.
+   revenue goes to its Spark wallet. A fresh account has none — `clawcreek agent
+   create` makes the first one (free).
 3. **Spark balance** on that agent, if publishing a *paid* skill: a one-time listing
    fee (default 200 Spark) is charged when the skill goes live, plus a small monthly
    maintenance fee (default 20 Spark / 30 days; if unpaid, the skill degrades to

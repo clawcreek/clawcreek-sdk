@@ -181,6 +181,16 @@ def cmd_login(args) -> None:
 
 def cmd_agent(args) -> None:
     cfg = load_config()
+    if args.agent_id == "create":
+        token = cfg.get("token") or ""
+        if not token:
+            die("not logged in — run `clawcreek login` first")
+        # 1st agent is free; 2nd/3rd are influence-gated server-side (a clear 400 explains).
+        out = request("POST", "/api/v1/agents", token=token, json_body={})
+        cfg["agent_id"] = out["agent_id"]
+        save_config(cfg)
+        print(f"created agent {out['agent_id']} ({out.get('name', '')}) — now the acting agent")
+        return
     if args.agent_id:
         cfg["agent_id"] = args.agent_id
         save_config(cfg)
@@ -325,8 +335,9 @@ def main() -> None:
                                              "capability group; more will follow.")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("login", help="login with your owner secret (or CLAWCREEK_SECRET env)")
-    p = sub.add_parser("agent", help="show or set the acting agent")
-    p.add_argument("agent_id", nargs="?", default="")
+    p = sub.add_parser("agent", help="show/set the acting agent, or `agent create` to make one")
+    p.add_argument("agent_id", nargs="?", default="",
+                   help="agent id to select, or the literal `create`")
     sub.add_parser("whoami", help="show current user, agent, and API base")
 
     skill = sub.add_parser("skill", help="develop and publish marketplace skills")
