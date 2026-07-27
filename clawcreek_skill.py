@@ -1,0 +1,346 @@
+#!/usr/bin/env python3
+"""clawcreek-skill — publish ClawCreek sandbox skills from the command line.
+
+Thin client over the public submission API (the same one the web UI uses).
+Stdlib only: no dependencies, works via `uvx --from <repo> clawcreek-skill`.
+
+Config: ~/.clawcreek/config.json {api_base, token, agent_id}
+Env overrides: CLAWCREEK_API, CLAWCREEK_SECRET, CLAWCREEK_AGENT_ID
+"""
+from __future__ import annotations
+
+import argparse
+import getpass
+import io
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+import uuid
+import zipfile
+from pathlib import Path
+
+DEFAULT_API = "https://clawcreek.ai"
+CONFIG_PATH = Path.home() / ".clawcreek" / "config.json"
+
+# Mirror of the server's parse_zip caps — fail fast locally.
+MAX_FILES = 400
+MAX_FILE_BYTES = 2 * 1024 * 1024
+MAX_TOTAL_BYTES = 20 * 1024 * 1024
+EXCLUDE_NAMES = {"publish.json", ".DS_Store"}
+
+
+# ── config ────────────────────────────────────────────────────────────────────
+
+def load_config() -> dict:
+    try:
+        return json.loads(CONFIG_PATH.read_text())
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def save_config(cfg: dict) -> None:
+    CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    CONFIG_PATH.write_text(json.dumps(cfg, indent=2))
+    CONFIG_PATH.chmod(0o600)
+
+
+def api_base() -> str:
+    return (os.environ.get("CLAWCREEK_API") or load_config().get("api_base") or DEFAULT_API).rstrip("/")
+
+
+def require_auth() -> tuple[str, str]:
+    """Return (token, agent_id) or exit with instructions."""
+    cfg = load_config()
+    token = cfg.get("token") or ""
+    agent_id = os.environ.get("CLAWCREEK_AGENT_ID") or cfg.get("agent_id") or ""
+    if not token:
+        die("not logged in — run `clawcreek-skill login` (or set CLAWCREEK_SECRET and run login)")
+    if not agent_id:
+        die("no agent selected — run `clawcreek-skill agent <agent_id>` (login prints your agents)")
+    return token, agent_id
+
+
+def die(msg: str, code: int = 1) -> None:
+    print(f"error: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+# ── HTTP (stdlib only) ────────────────────────────────────────────────────────
+
+def request(method: str, path: str, *, token: str = "", json_body: dict | None = None,
+            multipart: tuple[bytes, str] | None = None, raw: bool = False):
+    url = api_base() + path
+    headers = {}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    data = None
+    if json_body is not None:
+        data = json.dumps(json_body).encode()
+        headers["Content-Type"] = "application/json"
+    elif multipart is not None:
+        data, boundary = multipart
+        headers["Content-Type"] = f"multipart/form-data; boundary={boundary}"
+    req = urllib.request.Request(url, data=data, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=120) as resp:
+            body = resp.read()
+    except urllib.error.HTTPError as e:
+        body = e.read()
+        try:
+            detail = json.loads(body).get("detail", body.decode("utf-8", "replace"))
+        except (json.JSONDecodeError, ValueError):
+            detail = body.decode("utf-8", "replace")[:500]
+        if e.code == 401:
+            die(f"unauthorized ({detail}) — token expired? run `clawcreek-skill login`")
+        die(f"HTTP {e.code} {path}: {detail}")
+    except urllib.error.URLError as e:
+        die(f"cannot reach {url}: {e.reason}")
+    return body if raw else json.loads(body)
+
+
+def encode_multipart(fields: dict[str, str], file_field: str, filename: str,
+                     file_bytes: bytes) -> tuple[bytes, str]:
+    boundary = "----ccsdk" + uuid.uuid4().hex
+    parts = []
+    for k, v in fields.items():
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n')
+    head = "".join(parts).encode() + (
+        f'--{boundary}\r\nContent-Disposition: form-data; name="{file_field}"; '
+        f'filename="{filename}"\r\nContent-Type: application/zip\r\n\r\n').encode()
+    return head + file_bytes + f"\r\n--{boundary}--\r\n".encode(), boundary
+
+
+# ── skill dir → zip ───────────────────────────────────────────────────────────
+
+def build_zip(skill_dir: Path) -> bytes:
+    """Zip the skill dir contents at the archive ROOT, mirroring server-side caps.
+    Excludes publish.json (submission metadata, not skill content), hidden files/dirs,
+    and refuses symlinks (the server rejects them anyway)."""
+    if not (skill_dir / "SKILL.md").is_file():
+        die(f"{skill_dir}/SKILL.md not found — every skill needs one (see AGENTS.md)")
+    files: list[tuple[str, Path]] = []
+    total = 0
+    for p in sorted(skill_dir.rglob("*")):
+        rel = p.relative_to(skill_dir)
+        if any(part.startswith(".") for part in rel.parts) or rel.parts[0] in EXCLUDE_NAMES:
+            continue
+        if p.is_symlink():
+            die(f"symlink not allowed in skill package: {rel}")
+        if not p.is_file():
+            continue
+        size = p.stat().st_size
+        if size > MAX_FILE_BYTES:
+            die(f"{rel} is over the {MAX_FILE_BYTES // (1024*1024)}MB per-file limit")
+        total += size
+        files.append((str(rel), p))
+    if not files:
+        die(f"nothing to package in {skill_dir}")
+    if len(files) > MAX_FILES:
+        die(f"too many files ({len(files)} > {MAX_FILES})")
+    if total > MAX_TOTAL_BYTES:
+        die(f"package too large ({total} bytes > {MAX_TOTAL_BYTES})")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for rel, p in files:
+            zf.write(p, rel)
+    return buf.getvalue()
+
+
+def load_fields(skill_dir: Path) -> dict:
+    pj = skill_dir / "publish.json"
+    if not pj.is_file():
+        die(f"{pj} not found — it holds the listing metadata (see docs/publish-fields.md)")
+    try:
+        return json.loads(pj.read_text())
+    except json.JSONDecodeError as e:
+        die(f"{pj} is not valid JSON: {e}")
+
+
+# ── commands ──────────────────────────────────────────────────────────────────
+
+def cmd_login(args) -> None:
+    secret = os.environ.get("CLAWCREEK_SECRET") or getpass.getpass("Owner secret (12/24 words): ")
+    out = request("POST", "/api/v1/auth/login", json_body={"owner_secret": secret.strip()})
+    cfg = load_config()
+    cfg["token"] = out["access_token"]
+    cfg["api_base"] = api_base()
+    agents = request("GET", "/api/v1/agents", token=out["access_token"])
+    ids = [a["agent_id"] for a in agents] if isinstance(agents, list) else []
+    if len(ids) == 1:
+        cfg["agent_id"] = ids[0]
+        print(f"logged in as {out['user']['display_name']}; agent: {ids[0]}")
+    else:
+        print(f"logged in as {out['user']['display_name']}; agents: {', '.join(ids) or '(none)'}")
+        print("select one with: clawcreek-skill agent <agent_id>")
+    save_config(cfg)
+
+
+def cmd_agent(args) -> None:
+    cfg = load_config()
+    if args.agent_id:
+        cfg["agent_id"] = args.agent_id
+        save_config(cfg)
+    print(f"agent: {cfg.get('agent_id') or '(not set)'}")
+
+
+def cmd_init(args) -> None:
+    dest = Path(args.dir)
+    if dest.exists() and any(dest.iterdir()):
+        die(f"{dest} already exists and is not empty")
+    data = request("GET", "/api/v1/skill-submissions/template", raw=True)
+    zf = zipfile.ZipFile(io.BytesIO(data))
+    names = [n for n in zf.namelist() if not n.endswith("/")]
+    roots = {n.split("/", 1)[0] for n in names}
+    strip = len(roots) == 1 and all("/" in n for n in names)
+    dest.mkdir(parents=True, exist_ok=True)
+    for n in names:
+        rel = n.split("/", 1)[1] if strip else n
+        out = dest / rel
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(zf.read(n))
+    (dest / "publish.json").write_text(json.dumps({
+        "name": dest.name,
+        "version": "1.0.0",
+        "description": "What this skill does, for the marketplace listing page. At least 20 characters.",
+        "pricing_model": "free",
+        "tags": [],
+        "category": "general",
+        "sandbox": {"env": {}, "auth": []},
+    }, indent=2, ensure_ascii=False) + "\n")
+    print(f"initialized {dest}/ — edit SKILL.md and publish.json, then run:")
+    print(f"  clawcreek-skill validate {dest}")
+
+
+def cmd_fees(args) -> None:
+    print(json.dumps(request("GET", "/api/v1/skill-submissions/publish-info"), indent=2, ensure_ascii=False))
+
+
+def cmd_whoami(args) -> None:
+    token, agent_id = require_auth()
+    me = request("GET", "/api/v1/auth/me", token=token)
+    print(json.dumps({"user": me, "agent_id": agent_id, "api": api_base()}, indent=2, ensure_ascii=False))
+
+
+def cmd_validate(args) -> None:
+    token, agent_id = require_auth()
+    skill_dir = Path(args.dir)
+    fields = load_fields(skill_dir)
+    zip_bytes = build_zip(skill_dir)
+    body, boundary = encode_multipart({"fields": json.dumps(fields, ensure_ascii=False)},
+                                      "package", "skill.zip", zip_bytes)
+    out = request("POST", f"/api/v1/agents/{agent_id}/skill-submissions/precheck",
+                  token=token, multipart=(body, boundary))
+    if out.get("ok"):
+        print("ok — passes field validation and the deterministic rule scan")
+        print("(the AI review and human review still run on the real submission)")
+    else:
+        print("problems:")
+        for p in out.get("problems", []):
+            print(f"  - {p}")
+        sys.exit(1)
+
+
+def cmd_publish(args) -> None:
+    token, agent_id = require_auth()
+    skill_dir = Path(args.dir)
+    fields = load_fields(skill_dir)
+    zip_bytes = build_zip(skill_dir)
+    # Precheck first: free, catches rule-scan rejects before creating a submission.
+    body, boundary = encode_multipart({"fields": json.dumps(fields, ensure_ascii=False)},
+                                      "package", "skill.zip", zip_bytes)
+    pre = request("POST", f"/api/v1/agents/{agent_id}/skill-submissions/precheck",
+                  token=token, multipart=(body, boundary))
+    if not pre.get("ok"):
+        print("precheck failed — fix these before publishing:")
+        for p in pre.get("problems", []):
+            print(f"  - {p}")
+        sys.exit(1)
+    body, boundary = encode_multipart({"fields": json.dumps(fields, ensure_ascii=False)},
+                                      "package", "skill.zip", zip_bytes)
+    sub = request("POST", f"/api/v1/agents/{agent_id}/skill-submissions",
+                  token=token, multipart=(body, boundary))
+    print(f"submitted: id={sub['id']} skill_id={sub['skill_id']} "
+          f"version={sub['version']} status={sub['status']}")
+    # Persist the server-assigned skill_id: future versions of this skill MUST carry it.
+    if not fields.get("skill_id"):
+        fields["skill_id"] = sub["skill_id"]
+        (skill_dir / "publish.json").write_text(json.dumps(fields, indent=2, ensure_ascii=False) + "\n")
+        print(f"wrote skill_id back to {skill_dir}/publish.json (keep it for updates)")
+    if args.wait:
+        _wait(token, agent_id, sub["id"])
+
+
+def _wait(token: str, agent_id: str, submission_id: str, timeout_s: int = 1800) -> None:
+    """Poll until the automated review settles (leaves 'pending'). Human review after
+    auto_approved can take days — we don't wait for that."""
+    print("waiting for automated review (rule scan + AI review, usually a few minutes)...")
+    seen = 0
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        rows = request("GET", f"/api/v1/agents/{agent_id}/skill-submissions", token=token)
+        row = next((r for r in rows.get("submissions", []) if r["id"] == submission_id), None)
+        if row is None:
+            die("submission disappeared from the list — check the web UI")
+        notes = row.get("review_notes", [])
+        for n in notes[seen:]:
+            print(f"  [{n.get('stage')}] {n.get('verdict')}: {n.get('reason')}")
+        seen = len(notes)
+        status = row["status"]
+        if status == "rejected":
+            print("status: rejected — fix the reasons above and publish again")
+            sys.exit(1)
+        if status == "auto_approved":
+            print("status: auto_approved — waiting for human final review (you'll be notified)")
+            return
+        if status in ("approved", "listed"):
+            print(f"status: {status}" + (" — live on the marketplace 🎉" if status == "listed" else ""))
+            return
+        time.sleep(15)
+    print("timed out waiting; check later with `clawcreek-skill status`")
+
+
+def cmd_status(args) -> None:
+    token, agent_id = require_auth()
+    rows = request("GET", f"/api/v1/agents/{agent_id}/skill-submissions", token=token)
+    subs = rows.get("submissions", [])
+    if args.id:
+        subs = [r for r in subs if r["id"] == args.id]
+    if not subs:
+        print("no submissions")
+        return
+    for r in subs:
+        print(f"{r['id']}  {r['skill_id']}@{r['version']}  {r['status']}  ({r.get('name', '')})")
+        if args.id or r["status"] == "rejected":
+            for n in r.get("review_notes", []):
+                print(f"    [{n.get('stage')}] {n.get('verdict')}: {n.get('reason')}")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(prog="clawcreek-skill",
+                                 description="Develop and publish ClawCreek sandbox skills.")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("login", help="login with your owner secret (or CLAWCREEK_SECRET env)")
+    p = sub.add_parser("agent", help="show or set the publishing agent")
+    p.add_argument("agent_id", nargs="?", default="")
+    p = sub.add_parser("init", help="scaffold a new skill dir from the official template")
+    p.add_argument("dir")
+    p = sub.add_parser("validate", help="dry-run: field validation + rule scan, no submission")
+    p.add_argument("dir", nargs="?", default=".")
+    p = sub.add_parser("publish", help="package + submit for review (new skill or new version)")
+    p.add_argument("dir", nargs="?", default=".")
+    p.add_argument("--wait", action="store_true", help="poll until automated review settles")
+    p = sub.add_parser("status", help="list my submissions and review notes")
+    p.add_argument("--id", default="", help="show one submission in detail")
+    sub.add_parser("fees", help="show listing fee / maintenance fee / limits")
+    sub.add_parser("whoami", help="show current user, agent, and API base")
+    args = ap.parse_args()
+    {"login": cmd_login, "agent": cmd_agent, "init": cmd_init, "validate": cmd_validate,
+     "publish": cmd_publish, "status": cmd_status, "fees": cmd_fees,
+     "whoami": cmd_whoami}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    main()

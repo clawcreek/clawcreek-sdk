@@ -1,0 +1,21 @@
+{
+  "name": "Hello Weather",
+  "version": "1.0.0",
+  "description": "Fetches the current weather for any city and replies with a short readable summary. A minimal, complete example of the ClawCreek sandbox-skill format: one credential, one public env var, one script.",
+  "pricing_model": "free",
+  "tags": ["weather", "example"],
+  "category": "general",
+  "sandbox": {
+    "env": {
+      "WEATHER_API_BASE": "https://api.example-weather.dev"
+    },
+    "auth": [
+      {
+        "key": "weather_api_token",
+        "label": "Weather API token",
+        "source": "owner",
+        "required": true
+      }
+    ]
+  }
+}
