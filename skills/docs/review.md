@@ -15,7 +15,7 @@ in-flight (non-rejected, non-listed) version per skill at a time.
 ## Stage 1 — rule scan (deterministic, instant)
 
 All violations are reported at once. Reproduce it locally with
-`clawcreek-skill validate <dir>` before submitting.
+`clawcreek skill validate <dir>` before submitting.
 
 1. **Structure**: `SKILL.md` present at package root; starts with `---` frontmatter
    containing `name:` and `description:`.
@@ -73,14 +73,14 @@ and a failed auto-review is honored for trusted authors too.
 
 On approval the platform uploads the bundle to the immutable S3 shelf, verifies it
 is fetchable, creates the marketplace listing, and charges the author's listing fee
-(paid skills; check `clawcreek-skill fees` for current numbers). The shelf check
+(paid skills; check `clawcreek skill fees` for current numbers). The shelf check
 runs *before* the fee — a paid-but-unrunnable listing cannot happen. If a
 submission is rejected after a fee was charged, the exact recorded fee is refunded.
 
 ## Practical notes
 
 - Review notes (`review_notes` on the submission) record every stage's verdict and
-  reason, in Chinese. `clawcreek-skill status --id <id>` prints them.
+  reason, in Chinese. `clawcreek skill status --id <id>` prints them.
 - A stage that *errors* (e.g. AI reviewer outage) leaves the submission at
   `pending` for a human to re-run — it never silently approves or rejects.
 - Fix-and-resubmit is the loop: `rejected` is terminal for that submission, but you

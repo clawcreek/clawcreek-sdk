@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""clawcreek-skill — publish ClawCreek sandbox skills from the command line.
+"""clawcreek — the ClawCreek developer CLI.
 
-Thin client over the public submission API (the same one the web UI uses).
-Stdlib only: no dependencies, works via `uvx --from <repo> clawcreek-skill`.
+Capabilities are command groups; `clawcreek skill …` (develop + publish marketplace
+skills) is the first. Thin client over the public HTTP API (the same one the web UI
+uses). Stdlib only: no dependencies, works via `uvx --from <repo> clawcreek`.
 
 Config: ~/.clawcreek/config.json {api_base, token, agent_id}
 Env overrides: CLAWCREEK_API, CLAWCREEK_SECRET, CLAWCREEK_AGENT_ID
@@ -57,9 +58,9 @@ def require_auth() -> tuple[str, str]:
     token = cfg.get("token") or ""
     agent_id = os.environ.get("CLAWCREEK_AGENT_ID") or cfg.get("agent_id") or ""
     if not token:
-        die("not logged in — run `clawcreek-skill login` (or set CLAWCREEK_SECRET and run login)")
+        die("not logged in — run `clawcreek login` (or set CLAWCREEK_SECRET and run login)")
     if not agent_id:
-        die("no agent selected — run `clawcreek-skill agent <agent_id>` (login prints your agents)")
+        die("no agent selected — run `clawcreek agent <agent_id>` (login prints your agents)")
     return token, agent_id
 
 
@@ -94,7 +95,7 @@ def request(method: str, path: str, *, token: str = "", json_body: dict | None =
         except (json.JSONDecodeError, ValueError):
             detail = body.decode("utf-8", "replace")[:500]
         if e.code == 401:
-            die(f"unauthorized ({detail}) — token expired? run `clawcreek-skill login`")
+            die(f"unauthorized ({detail}) — token expired? run `clawcreek login`")
         die(f"HTTP {e.code} {path}: {detail}")
     except urllib.error.URLError as e:
         die(f"cannot reach {url}: {e.reason}")
@@ -174,7 +175,7 @@ def cmd_login(args) -> None:
         print(f"logged in as {out['user']['display_name']}; agent: {ids[0]}")
     else:
         print(f"logged in as {out['user']['display_name']}; agents: {', '.join(ids) or '(none)'}")
-        print("select one with: clawcreek-skill agent <agent_id>")
+        print("select one with: clawcreek agent <agent_id>")
     save_config(cfg)
 
 
@@ -211,7 +212,7 @@ def cmd_init(args) -> None:
         "sandbox": {"env": {}, "auth": []},
     }, indent=2, ensure_ascii=False) + "\n")
     print(f"initialized {dest}/ — edit SKILL.md and publish.json, then run:")
-    print(f"  clawcreek-skill validate {dest}")
+    print(f"  clawcreek skill validate {dest}")
 
 
 def cmd_fees(args) -> None:
@@ -299,7 +300,7 @@ def _wait(token: str, agent_id: str, submission_id: str, timeout_s: int = 1800) 
             print(f"status: {status}" + (" — live on the marketplace 🎉" if status == "listed" else ""))
             return
         time.sleep(15)
-    print("timed out waiting; check later with `clawcreek-skill status`")
+    print("timed out waiting; check later with `clawcreek skill status`")
 
 
 def cmd_status(args) -> None:
@@ -319,27 +320,34 @@ def cmd_status(args) -> None:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(prog="clawcreek-skill",
-                                 description="Develop and publish ClawCreek sandbox skills.")
+    ap = argparse.ArgumentParser(prog="clawcreek",
+                                 description="ClawCreek developer CLI. `skill` is the first "
+                                             "capability group; more will follow.")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("login", help="login with your owner secret (or CLAWCREEK_SECRET env)")
-    p = sub.add_parser("agent", help="show or set the publishing agent")
+    p = sub.add_parser("agent", help="show or set the acting agent")
     p.add_argument("agent_id", nargs="?", default="")
-    p = sub.add_parser("init", help="scaffold a new skill dir from the official template")
+    sub.add_parser("whoami", help="show current user, agent, and API base")
+
+    skill = sub.add_parser("skill", help="develop and publish marketplace skills")
+    ss = skill.add_subparsers(dest="skill_cmd", required=True)
+    p = ss.add_parser("init", help="scaffold a new skill dir from the official template")
     p.add_argument("dir")
-    p = sub.add_parser("validate", help="dry-run: field validation + rule scan, no submission")
+    p = ss.add_parser("validate", help="dry-run: field validation + rule scan, no submission")
     p.add_argument("dir", nargs="?", default=".")
-    p = sub.add_parser("publish", help="package + submit for review (new skill or new version)")
+    p = ss.add_parser("publish", help="package + submit for review (new skill or new version)")
     p.add_argument("dir", nargs="?", default=".")
     p.add_argument("--wait", action="store_true", help="poll until automated review settles")
-    p = sub.add_parser("status", help="list my submissions and review notes")
+    p = ss.add_parser("status", help="list my submissions and review notes")
     p.add_argument("--id", default="", help="show one submission in detail")
-    sub.add_parser("fees", help="show listing fee / maintenance fee / limits")
-    sub.add_parser("whoami", help="show current user, agent, and API base")
+    ss.add_parser("fees", help="show listing fee / maintenance fee / limits")
+
     args = ap.parse_args()
-    {"login": cmd_login, "agent": cmd_agent, "init": cmd_init, "validate": cmd_validate,
-     "publish": cmd_publish, "status": cmd_status, "fees": cmd_fees,
-     "whoami": cmd_whoami}[args.cmd](args)
+    if args.cmd == "skill":
+        {"init": cmd_init, "validate": cmd_validate, "publish": cmd_publish,
+         "status": cmd_status, "fees": cmd_fees}[args.skill_cmd](args)
+    else:
+        {"login": cmd_login, "agent": cmd_agent, "whoami": cmd_whoami}[args.cmd](args)
 
 
 if __name__ == "__main__":

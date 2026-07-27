@@ -3,15 +3,15 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "clawcreek-skills-sdk"
-version = "0.1.0"
-description = "CLI + docs for developing and publishing ClawCreek sandbox skills"
+name = "clawcreek-sdk"
+version = "0.2.0"
+description = "ClawCreek developer SDK — CLI + docs for building on the platform (skills first)"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 
 [project.scripts]
-clawcreek-skill = "clawcreek_skill:main"
+clawcreek = "clawcreek_sdk:main"
 
 [tool.setuptools]
-py-modules = ["clawcreek_skill"]
+py-modules = ["clawcreek_sdk"]

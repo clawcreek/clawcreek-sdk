@@ -5,7 +5,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from clawcreek_skill import MAX_FILE_BYTES, build_zip, encode_multipart
+from clawcreek_sdk import MAX_FILE_BYTES, build_zip, encode_multipart
 
 
 def test_build_zip():
