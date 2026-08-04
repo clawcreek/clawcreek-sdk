@@ -60,7 +60,8 @@ def require_auth() -> tuple[str, str]:
     if not token:
         die("not logged in — run `clawcreek login` (or set CLAWCREEK_SECRET and run login)")
     if not agent_id:
-        die("no agent selected — run `clawcreek agent <agent_id>` (login prints your agents)")
+        die("no agent selected — run `clawcreek agent` to list yours, "
+            "or `clawcreek agent create` if you have none")
     return token, agent_id
 
 
@@ -160,6 +161,20 @@ def load_fields(skill_dir: Path) -> dict:
         die(f"{pj} is not valid JSON: {e}")
 
 
+# ── agents ────────────────────────────────────────────────────────────────────
+
+def list_agents(token: str) -> list[dict]:
+    """The API returns {"agents": [...]}; tolerate a bare list too."""
+    out = request("GET", "/api/v1/agents", token=token)
+    agents = out.get("agents", []) if isinstance(out, dict) else out
+    return [a for a in agents if isinstance(a, dict) and a.get("agent_id")]
+
+
+def _agent_label(a: dict) -> str:
+    name = a.get("name") or ""
+    return f"{a['agent_id']} ({name})" if name else a["agent_id"]
+
+
 # ── commands ──────────────────────────────────────────────────────────────────
 
 def cmd_login(args) -> None:
@@ -168,14 +183,17 @@ def cmd_login(args) -> None:
     cfg = load_config()
     cfg["token"] = out["access_token"]
     cfg["api_base"] = api_base()
-    agents = request("GET", "/api/v1/agents", token=out["access_token"])
-    ids = [a["agent_id"] for a in agents] if isinstance(agents, list) else []
-    if len(ids) == 1:
-        cfg["agent_id"] = ids[0]
-        print(f"logged in as {out['user']['display_name']}; agent: {ids[0]}")
-    else:
-        print(f"logged in as {out['user']['display_name']}; agents: {', '.join(ids) or '(none)'}")
+    agents = list_agents(out["access_token"])
+    who = f"logged in as {out['user']['display_name']}"
+    if len(agents) == 1:
+        cfg["agent_id"] = agents[0]["agent_id"]
+        print(f"{who}; agent: {_agent_label(agents[0])}")
+    elif agents:
+        print(f"{who}; agents: {', '.join(_agent_label(a) for a in agents)}")
         print("select one with: clawcreek agent <agent_id>")
+    else:
+        print(f"{who}; no agents yet")
+        print("create your first one with: clawcreek agent create")
     save_config(cfg)
 
 
@@ -194,7 +212,25 @@ def cmd_agent(args) -> None:
     if args.agent_id:
         cfg["agent_id"] = args.agent_id
         save_config(cfg)
-    print(f"agent: {cfg.get('agent_id') or '(not set)'}")
+        print(f"agent: {args.agent_id}")
+        return
+    current = os.environ.get("CLAWCREEK_AGENT_ID") or cfg.get("agent_id") or ""
+    if current:
+        print(f"agent: {current}")
+        return
+    # Not set: show what's available so the next step is obvious.
+    print("agent: (not set)")
+    if not cfg.get("token"):
+        print("run `clawcreek login` first")
+        return
+    agents = list_agents(cfg["token"])
+    if agents:
+        print("your agents:")
+        for a in agents:
+            print(f"  {_agent_label(a)}")
+        print("select one with: clawcreek agent <agent_id>")
+    else:
+        print("you have no agents yet — create one with: clawcreek agent create")
 
 
 def cmd_init(args) -> None:
