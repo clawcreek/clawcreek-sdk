@@ -5,7 +5,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from clawcreek_sdk import MAX_FILE_BYTES, build_zip, encode_multipart
+from clawcreek_sdk import MAX_FILE_BYTES, _market_line, _money, build_zip, encode_multipart
 
 
 def test_build_zip():
@@ -44,8 +44,42 @@ def test_multipart():
     assert "ZIPBYTES" in text
 
 
+def test_money_covers_every_pricing_model():
+    assert _money({"pricing_model": "free"}) == "free"
+    assert _money({"pricing_model": "one_time", "price_spark": 200}) == "200 Spark"
+    assert _money({"pricing_model": "subscription", "price_spark": 30}) == "30 Spark/30d"
+    assert _money({"pricing_model": "usage", "usage_price_spark": 5}) == "5 Spark/run"
+    assert _money({"pricing_model": "multi"}) == "multi-plan"
+    assert _money({}) == "free"                       # missing model → free, not a crash
+
+
+def test_market_line_shows_the_bundle_id():
+    """The bundle id is the whole point of browsing from the CLI: it's what you write in
+    `depends_on`, and it appears nowhere else a third-party author can reach."""
+    line = _market_line({"id": "uuid-1", "skill_name": "Arena", "description": "d",
+                         "pricing_model": "free", "is_sandbox": True,
+                         "sandbox_skill_id": "arena", "verified": 1, "install_count": 7})
+    assert "sandbox:arena" in line and "uuid-1" in line and "verified" in line
+
+
+def test_market_line_survives_a_sparse_listing():
+    line = _market_line({"id": "u"})
+    assert "(unnamed)" in line and "free" in line
+
+
+def test_market_line_marks_an_unknown_bundle_id():
+    """A sandbox listing from a backend that predates the bundle-id field must not render
+    a blank — it should be visibly unknown."""
+    line = _market_line({"id": "u", "skill_name": "Old", "is_sandbox": True})
+    assert "sandbox:?" in line
+
+
 if __name__ == "__main__":
     test_build_zip()
     test_build_zip_caps()
     test_multipart()
+    test_money_covers_every_pricing_model()
+    test_market_line_shows_the_bundle_id()
+    test_market_line_survives_a_sparse_listing()
+    test_market_line_marks_an_unknown_bundle_id()
     print("ok")

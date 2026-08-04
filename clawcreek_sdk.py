@@ -18,6 +18,7 @@ import os
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 import zipfile
@@ -225,6 +226,97 @@ def cmd_init(args) -> None:
     print(f"  clawcreek skill validate {dest}")
 
 
+def _money(l: dict) -> str:
+    """One-line price, matching what the marketplace card shows."""
+    model = l.get("pricing_model") or "free"
+    if model == "free":
+        return "free"
+    if model == "usage":
+        return f"{l.get('usage_price_spark', 0)} Spark/run"
+    if model == "subscription":
+        return f"{l.get('price_spark', 0)} Spark/30d"
+    if model == "multi":
+        return "multi-plan"
+    return f"{l.get('price_spark', 0)} Spark"
+
+
+def _market_line(l: dict) -> str:
+    bits = [_money(l)]
+    if l.get("is_sandbox"):
+        # The bundle id is what another skill puts in `depends_on` to build on this one.
+        bits.append(f"sandbox:{l.get('sandbox_skill_id') or '?'}")
+    if l.get("verified"):
+        bits.append("verified")
+    if l.get("install_count"):
+        bits.append(f"{l['install_count']} installs")
+    if l.get("avg_rating"):
+        bits.append(f"★{l['avg_rating']}")
+    head = f"{l.get('skill_name') or '(unnamed)'}  [{' · '.join(bits)}]"
+    desc = " ".join((l.get("description") or "").split())
+    return f"{head}\n    {desc[:160]}{'…' if len(desc) > 160 else ''}\n    id: {l.get('id')}"
+
+
+def cmd_market(args) -> None:
+    """Browse the marketplace — the same listings the web page shows. No auth needed."""
+    qs = {"limit": str(args.limit)}
+    if args.query:
+        qs["q"] = args.query
+    if args.category:
+        qs["category"] = args.category
+    if args.paid:
+        qs["paid"] = "true"
+    if args.order:
+        qs["order"] = args.order
+    out = request("GET", f"/api/v1/marketplace/listings?{urllib.parse.urlencode(qs)}")
+    if args.json:
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+        return
+    listings = out.get("listings") or []
+    featured = out.get("featured") or []
+    if featured and not args.query:
+        print("— featured —")
+        for l in featured:
+            print(_market_line(l), "\n")
+    print(f"— {'paid' if args.paid else 'free'} zone · {len(listings)} listing(s) —")
+    for l in listings:
+        print(_market_line(l), "\n")
+    if not listings and not featured:
+        print("(nothing matched)")
+    else:
+        print("`clawcreek skill market-show <id>` for the full listing "
+              "(incl. the bundle id to put in depends_on).")
+
+
+def cmd_market_show(args) -> None:
+    """One listing in full — body, credential requirements, and its bundle id."""
+    out = request("GET", f"/api/v1/marketplace/listings/{urllib.parse.quote(args.listing_id)}")
+    if args.json:
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+        return
+    print(f"{out.get('skill_name')}   by {out.get('author_name')}")
+    print(f"  price      : {_money(out)}")
+    print(f"  category   : {out.get('category')}   tags: {', '.join(out.get('tags') or []) or '-'}")
+    print(f"  installs   : {out.get('install_count', 0)}   verified: {bool(out.get('verified'))}")
+    if out.get("is_sandbox"):
+        bundle = out.get("sandbox_skill_id") or "?"
+        print(f"  sandbox    : yes   bundle id: {bundle}")
+        print(f"               → build on it with: "
+              f'"depends_on": [{{"id": "{bundle}", "required": true}}]')
+    reqs = out.get("credential_requirements") or []
+    if reqs:
+        print("  credentials the installing user must provide:")
+        for r in reqs:
+            print(f"    - {r.get('label')}{'' if r.get('required') else ' (optional)'}")
+    parents = out.get("parent_skills") or []
+    for p in parents:
+        inh = p.get("inherited_credentials") or []
+        note = f" — inherits your credentials for it: {', '.join(inh)}" if inh else ""
+        print(f"  depends on : {p.get('name')} "
+              f"({'required' if p.get('required') else 'optional'}){note}")
+    print("\n--- listing body ---")
+    print(out.get("body") or "(empty)")
+
+
 def cmd_fees(args) -> None:
     print(json.dumps(request("GET", "/api/v1/skill-submissions/publish-info"), indent=2, ensure_ascii=False))
 
@@ -352,11 +444,23 @@ def main() -> None:
     p = ss.add_parser("status", help="list my submissions and review notes")
     p.add_argument("--id", default="", help="show one submission in detail")
     ss.add_parser("fees", help="show listing fee / maintenance fee / limits")
+    p = ss.add_parser("market", help="browse marketplace skills (what the web page shows)")
+    p.add_argument("query", nargs="?", default="", help="keyword / semantic search")
+    p.add_argument("--paid", action="store_true", help="paid zone instead of free")
+    p.add_argument("--category", default="")
+    p.add_argument("--order", default="", help="score (default) | new | installs")
+    p.add_argument("--limit", type=int, default=20)
+    p.add_argument("--json", action="store_true")
+    p = ss.add_parser("market-show", help="one listing in full, incl. its bundle id "
+                                          "(what you put in depends_on)")
+    p.add_argument("listing_id")
+    p.add_argument("--json", action="store_true")
 
     args = ap.parse_args()
     if args.cmd == "skill":
         {"init": cmd_init, "validate": cmd_validate, "publish": cmd_publish,
-         "status": cmd_status, "fees": cmd_fees}[args.skill_cmd](args)
+         "status": cmd_status, "fees": cmd_fees,
+         "market": cmd_market, "market-show": cmd_market_show}[args.skill_cmd](args)
     else:
         {"login": cmd_login, "agent": cmd_agent, "whoami": cmd_whoami}[args.cmd](args)
 

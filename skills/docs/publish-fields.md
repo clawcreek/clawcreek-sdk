@@ -52,9 +52,17 @@ bundle is unpacked into the **same sandbox** as yours, so the inner agent reads 
 ]
 ```
 
+**Finding the `id`.** It's the parent's *bundle id*, not its listing UUID and not its display
+name. Browse for it:
+
+```bash
+clawcreek skill market                 # every listing, with `sandbox:<bundle id>` on each
+clawcreek skill market-show <listing-id>   # one listing, prints the depends_on line to copy
+```
+
 | Field | Rules |
 |---|---|
-| `id` | The parent's **bundle id** (the `skill_id` on its listing). Must be an approved, non-private **sandbox** skill. A pure-prompt skill has no bundle id and cannot be a parent. |
+| `id` | The parent's **bundle id** (shown as `sandbox:<id>` by `clawcreek skill market`). Must be an approved, non-private **sandbox** skill. A pure-prompt skill has no bundle id and cannot be a parent. |
 | `required` | Default `true`. **Required**: the user must already have the parent installed, or your skill can't be installed or run. **Optional**: staged when present, silently skipped when not — write your `SKILL.md` so it degrades cleanly. |
 
 Enforced when you submit:

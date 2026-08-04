@@ -52,6 +52,7 @@ which is the default).
 # zero-install via uv (or: pip install clawcreek)
 alias clawcreek='uvx clawcreek'   # from source: uvx --from git+https://github.com/clawcreek/clawcreek-sdk clawcreek
 
+clawcreek skill market                              # see what's already on the marketplace
 CLAWCREEK_SECRET="<owner secret>" clawcreek login   # stores a 90-day token in ~/.clawcreek/
 clawcreek skill init my-skill                       # scaffold from the official template
 # ... edit my-skill/SKILL.md, scripts/, publish.json ...
@@ -143,6 +144,26 @@ orchestration layer on top of an existing capability instead of reimplementing i
 ```json
 "depends_on": [{ "id": "arena", "required": true }]
 ```
+
+Find a parent and its bundle id by browsing the marketplace from the CLI — `market` lists
+every skill with `sandbox:<bundle id>` on the card, `market-show` prints the exact
+`depends_on` line to copy:
+
+```bash
+clawcreek skill market "arena"
+clawcreek skill market-show <listing-id>
+```
+
+**You don't have to learn the parent's interface up front.** Its whole package is unpacked
+next to yours in the sandbox, so your `SKILL.md` can simply tell the inner agent to read it:
+
+```bash
+cat ~/.claude/skills/arena/SKILL.md     # the parent's own operating manual
+ls  ~/.claude/skills/arena/reference/   # and whatever else it ships
+```
+
+That is usually better than hardcoding the parent's commands — it can't go stale when the
+parent ships a new version.
 
 `required: true` (the default) means the user must already have the parent installed, or
 your skill can't be installed or run at all. `required: false` means it's staged when
