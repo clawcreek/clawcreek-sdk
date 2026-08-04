@@ -163,7 +163,9 @@ ls  ~/.claude/skills/arena/reference/   # and whatever else it ships
 ```
 
 That is usually better than hardcoding the parent's commands — it can't go stale when the
-parent ships a new version.
+parent ships a new version. The same goes for its configuration: you inherit the parent's
+public `sandbox.env`, so **don't copy its variables into your own manifest** — you'd pin
+today's value into your listing and break your installers the day the parent changes it.
 
 `required: true` (the default) means the user must already have the parent installed, or
 your skill can't be installed or run at all. `required: false` means it's staged when

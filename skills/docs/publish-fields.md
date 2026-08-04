@@ -106,6 +106,17 @@ credentials only for what you described, and say plainly in both `description` a
 reject; using an inherited credential for anything other than its stated purpose — logging
 it, echoing it, sending it anywhere but the service that issued it — is a ban.
 
+### You also inherit the parent's `sandbox.env`
+
+The parent's **public** env vars are set in your sandbox too, so its CLI finds the base
+URLs and flags it expects. Your own `sandbox.env` is applied on top, so a name you declare
+yourself wins.
+
+**Leave those names out of your own `env` unless you mean to override them.** Copying a
+parent's value into your manifest pins today's value into *your* listing — when the parent
+changes it (a new API host, a moved gateway), every installer of yours keeps the stale one
+and its CLI breaks in ways that look like your bug.
+
 ## `sandbox` object
 
 | Field | Type | Default | Notes |
