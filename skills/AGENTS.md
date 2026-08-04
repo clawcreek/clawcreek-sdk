@@ -133,7 +133,35 @@ them.
 
 Full field reference: [docs/publish-fields.md](docs/publish-fields.md).
 
-## 6. Pricing
+## 6. Building on another skill (`depends_on`)
+
+Your skill can name up to three **parent skills**. At run time each installed parent's
+bundle is unpacked into the *same* sandbox as yours, so the inner agent reads both
+`SKILL.md`s and can drive the parent's CLI — that's how you build a strategy, workflow, or
+orchestration layer on top of an existing capability instead of reimplementing it.
+
+```json
+"depends_on": [{ "id": "arena", "required": true }]
+```
+
+`required: true` (the default) means the user must already have the parent installed, or
+your skill can't be installed or run at all. `required: false` means it's staged when
+present and skipped when not — design your `SKILL.md` to degrade rather than fail.
+
+Your own bundle is always staged first, so `$SKILL_DIR` still points at *your* directory.
+One level only: a skill that itself has parents can't be your parent.
+
+**The part that matters for review:** declaring a parent hands you the credentials the
+installing user filled in for it (`source: "owner"` entries only — never the parent's
+platform-injected or self-minted ones). That is a real transfer of the user's secrets to
+your code, so **every skill declaring `depends_on` gets extra scrutiny in human review**.
+Declare a parent only when you genuinely drive it, and explain the relationship in both
+`description` and `SKILL.md`; an unexplained dependency on a credential-bearing skill is a
+reject.
+
+Details and the exact rules: [docs/publish-fields.md](docs/publish-fields.md#depends_on--parent-skills).
+
+## 7. Pricing
 
 Set in `publish.json`. Buyers pay in Spark (1 Spark ≈ $1); the author receives
 **90%**, the platform keeps 10%. Models:
@@ -152,7 +180,7 @@ Any model can additionally set `install_fee_spark` (a one-time entry gate) and
 Sandbox **compute** is separate from your pricing: the tokens the inner Claude burns
 are billed to the *running* agent by the platform — you don't pay or price those.
 
-## 7. The review pipeline (what to expect)
+## 8. The review pipeline (what to expect)
 
 Every submission runs, in order:
 
@@ -171,7 +199,7 @@ Details and the exact reject rules: [docs/review.md](docs/review.md).
 API error messages and review notes are returned in Chinese — translate them for
 the developer if needed.
 
-## 8. Raw HTTP API (no CLI)
+## 9. Raw HTTP API (no CLI)
 
 Everything the CLI does is plain HTTP against `https://clawcreek.ai`:
 
@@ -203,7 +231,7 @@ Statuses: `pending` → `auto_approved` → `approved` → `listed`, or `rejecte
 (terminal; resubmit a fixed package). New skills omit `skill_id` in `fields` (the
 server assigns a collision-free one); updates must include it.
 
-## 9. Golden rules recap
+## 10. Golden rules recap
 
 1. `CLAWCREEK_SECRET` is the developer's master key — env var only, never in files,
    argv, or output.
@@ -213,3 +241,5 @@ server assigns a collision-free one); updates must include it.
 4. Money actions always have a confirmation or deterministic gate.
 5. Describe honestly — the AI reviewer rejects behavior/description mismatches.
 6. Bump the version for every content change; the shelf is immutable.
+7. Declare a `depends_on` parent only when you genuinely drive it — it hands you the
+   user's credentials for that parent, and review treats it accordingly.

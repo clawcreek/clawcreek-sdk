@@ -22,6 +22,7 @@ platform generates the canonical `skill.yaml` from it — never write one yourse
 | `tags` | string[] | no | Marketplace search tags. |
 | `category` | string | no | Defaults to `"general"`. |
 | `page_html` | string | no | Full HTML for an optional hosted page bound to the skill (≤ 2 MB). Shown to installers in Activity. |
+| `depends_on` | array | no | Parent skills staged into your sandbox at run time. See below — read the credentials note before using it. |
 | `sandbox` | object | no | See below. |
 
 ## `plans` (only when `pricing_model: "multi"`)
@@ -37,6 +38,57 @@ At most one plan of each kind; at least one plan total.
 
 A buyer can hold buyout and subscription entitlements simultaneously; consumption
 order at run time is subscription quota → buyout quota → metered → blocked.
+
+## `depends_on` — parent skills
+
+Your skill can name one or more **parent skills**. At run time each *installed* parent's
+bundle is unpacked into the **same sandbox** as yours, so the inner agent reads both
+`SKILL.md`s and can drive the parent's CLI.
+
+```json
+"depends_on": [
+  { "id": "arena", "required": true },
+  { "id": "polymarket", "required": false }
+]
+```
+
+| Field | Rules |
+|---|---|
+| `id` | The parent's **bundle id** (the `skill_id` on its listing). Must be an approved, non-private **sandbox** skill. A pure-prompt skill has no bundle id and cannot be a parent. |
+| `required` | Default `true`. **Required**: the user must already have the parent installed, or your skill can't be installed or run. **Optional**: staged when present, silently skipped when not — write your `SKILL.md` so it degrades cleanly. |
+
+Enforced when you submit:
+
+- at most **3** parents
+- no self-reference
+- **one level only** — a skill that itself declares `depends_on` cannot be your parent
+- parents ride `latest`; you cannot pin a parent version
+
+At run time:
+
+- **your own bundle is always staged first**, so `$SKILL_DIR` keeps pointing at *your*
+  directory — keep referencing your own scripts as `"$SKILL_DIR/scripts/x.sh"`
+- the parent lands at `~/.claude/skills/<parent-id>/`
+- if a required parent was uninstalled, or is paused for non-payment, the run refuses
+  with a message naming it (the two cases get different wording — the fixes differ)
+
+### Credentials you inherit — and the ones you don't
+
+> ⚠️ **Read this before declaring a parent.**
+
+- You **do** receive the credentials the installing user filled in for the parent (its
+  `source: "owner"` entries). Without that you couldn't drive the parent's CLI, and the
+  user would have to type the same key twice.
+- You do **not** receive the parent's `source: "platform"` or `source: "skill_self"`
+  credentials. Those are granted per-listing against the **running** skill's own
+  verification status, and inheriting them would route around that gate. If you need one,
+  declare it yourself — and note secret-tier providers are only granted to
+  platform-verified official skills.
+
+Because a declared parent hands you the installing user's secrets for that parent,
+**human review scrutinises every skill that declares `depends_on`**. Declare a parent only
+when your skill genuinely drives it, and say so plainly in both `description` and
+`SKILL.md`. An unexplained dependency on a credential-bearing skill is a reject.
 
 ## `sandbox` object
 
