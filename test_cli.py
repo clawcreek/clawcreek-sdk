@@ -7,6 +7,7 @@ from pathlib import Path
 
 from clawcreek_sdk import (
     MAX_FILE_BYTES,
+    _STATUS_HELP,
     _inherited_credentials,
     _market_line,
     _money,
@@ -115,6 +116,24 @@ def test_inherited_credentials_tolerates_junk():
         assert _inherited_credentials(payload) == []
 
 
+def test_every_submission_status_is_explained():
+    """The raw statuses are easy to misread — `auto_approved` looks like a final approval
+    when a human hasn't looked yet. Every value the backend can return must carry an
+    explanation, or an author reads the bare word and draws the wrong conclusion."""
+    backend_statuses = {"pending", "auto_approved", "approved", "listed", "rejected"}
+    assert backend_statuses <= set(_STATUS_HELP), (
+        f"unexplained status(es): {sorted(backend_statuses - set(_STATUS_HELP))}")
+
+
+def test_the_two_not_live_yet_statuses_say_so():
+    """`auto_approved` and `approved` both mean 'not installable yet'. That is exactly the
+    confusion this text exists to prevent, so pin it."""
+    assert "NOT live yet" in _STATUS_HELP["auto_approved"]
+    assert "HUMAN" in _STATUS_HELP["auto_approved"]
+    assert "waiting to be listed" in _STATUS_HELP["approved"]
+    assert "LIVE" in _STATUS_HELP["listed"]
+
+
 if __name__ == "__main__":
     test_build_zip()
     test_build_zip_caps()
@@ -127,4 +146,6 @@ if __name__ == "__main__":
     test_inherited_credentials_reads_the_object_shape()
     test_inherited_credentials_survives_the_legacy_string_shape()
     test_inherited_credentials_tolerates_junk()
+    test_every_submission_status_is_explained()
+    test_the_two_not_live_yet_statuses_say_so()
     print("ok")

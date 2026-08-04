@@ -437,6 +437,21 @@ def _wait(token: str, agent_id: str, submission_id: str, timeout_s: int = 1800) 
     print("timed out waiting; check later with `clawcreek skill status`")
 
 
+# What each submission status actually means, and what happens next. The raw values are
+# easy to misread — `auto_approved` in particular looks like "approved" when it only means
+# the AUTOMATED half is done and a human hasn't looked yet. Only `listed` is live.
+_STATUS_HELP = {
+    "pending": "queued for automated review (rule scan + AI). Sitting here a long time "
+               "means a review stage errored — a human will pick it up.",
+    "auto_approved": "automated review PASSED — now waiting for a HUMAN reviewer. "
+                     "NOT live yet, and this is not the final decision.",
+    "approved": "a human approved it — waiting to be listed on the marketplace. Almost live.",
+    "listed": "LIVE on the marketplace — installable now.",
+    "rejected": "rejected; this version is final. Read the notes below, fix, and publish "
+                "again (bump the version).",
+}
+
+
 def cmd_status(args) -> None:
     token, agent_id = require_auth()
     rows = request("GET", f"/api/v1/agents/{agent_id}/skill-submissions", token=token)
@@ -447,8 +462,12 @@ def cmd_status(args) -> None:
         print("no submissions")
         return
     for r in subs:
-        print(f"{r['id']}  {r['skill_id']}@{r['version']}  {r['status']}  ({r.get('name', '')})")
-        if args.id or r["status"] == "rejected":
+        status = r.get("status", "")
+        print(f"{r['id']}  {r['skill_id']}@{r['version']}  {status}  ({r.get('name', '')})")
+        help_line = _STATUS_HELP.get(status)
+        if help_line:
+            print(f"    → {help_line}")
+        if args.id or status == "rejected":
             for n in r.get("review_notes", []):
                 print(f"    [{n.get('stage')}] {n.get('verdict')}: {n.get('reason')}")
 
