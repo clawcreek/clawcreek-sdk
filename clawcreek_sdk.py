@@ -5,7 +5,7 @@ Capabilities are command groups; `clawcreek skill …` (develop + publish market
 skills) is the first. Thin client over the public HTTP API (the same one the web UI
 uses). Stdlib only: no dependencies, works via `uvx --from <repo> clawcreek`.
 
-Config: ~/.clawcreek/config.json {api_base, token, agent_id}
+Config: ~/.clawcreek/config.json {api_base, token, agent_id, agent_name}
 Env overrides: CLAWCREEK_API, CLAWCREEK_SECRET, CLAWCREEK_AGENT_ID
 """
 from __future__ import annotations
@@ -60,7 +60,8 @@ def require_auth() -> tuple[str, str]:
     if not token:
         die("not logged in — run `clawcreek login` (or set CLAWCREEK_SECRET and run login)")
     if not agent_id:
-        die("no agent selected — run `clawcreek agent <agent_id>` (login prints your agents)")
+        die("no agent selected — run `clawcreek agent` to list yours, "
+            "or `clawcreek agent create` if you have none")
     return token, agent_id
 
 
@@ -160,6 +161,28 @@ def load_fields(skill_dir: Path) -> dict:
         die(f"{pj} is not valid JSON: {e}")
 
 
+# ── agents ────────────────────────────────────────────────────────────────────
+
+def list_agents(token: str) -> list[dict]:
+    """The API returns {"agents": [...]}; tolerate a bare list too."""
+    out = request("GET", "/api/v1/agents", token=token)
+    agents = out.get("agents", []) if isinstance(out, dict) else out
+    return [a for a in agents if isinstance(a, dict) and a.get("agent_id")]
+
+
+def _agent_label(a: dict) -> str:
+    name = a.get("name") or ""
+    return f"{a['agent_id']} ({name})" if name else a["agent_id"]
+
+
+def _select(cfg: dict, agent: dict) -> None:
+    """Make `agent` the acting one. Caches the name so `clawcreek agent` can show it
+    without a network round-trip."""
+    cfg["agent_id"] = agent["agent_id"]
+    cfg["agent_name"] = agent.get("name") or ""
+    save_config(cfg)
+
+
 # ── commands ──────────────────────────────────────────────────────────────────
 
 def cmd_login(args) -> None:
@@ -168,14 +191,17 @@ def cmd_login(args) -> None:
     cfg = load_config()
     cfg["token"] = out["access_token"]
     cfg["api_base"] = api_base()
-    agents = request("GET", "/api/v1/agents", token=out["access_token"])
-    ids = [a["agent_id"] for a in agents] if isinstance(agents, list) else []
-    if len(ids) == 1:
-        cfg["agent_id"] = ids[0]
-        print(f"logged in as {out['user']['display_name']}; agent: {ids[0]}")
-    else:
-        print(f"logged in as {out['user']['display_name']}; agents: {', '.join(ids) or '(none)'}")
+    agents = list_agents(out["access_token"])
+    who = f"logged in as {out['user']['display_name']}"
+    if len(agents) == 1:
+        _select(cfg, agents[0])
+        print(f"{who}; agent: {_agent_label(agents[0])}")
+    elif agents:
+        print(f"{who}; agents: {', '.join(_agent_label(a) for a in agents)}")
         print("select one with: clawcreek agent <agent_id>")
+    else:
+        print(f"{who}; no agents yet")
+        print("create your first one with: clawcreek agent create")
     save_config(cfg)
 
 
@@ -187,14 +213,49 @@ def cmd_agent(args) -> None:
             die("not logged in — run `clawcreek login` first")
         # 1st agent is free; 2nd/3rd are influence-gated server-side (a clear 400 explains).
         out = request("POST", "/api/v1/agents", token=token, json_body={})
-        cfg["agent_id"] = out["agent_id"]
-        save_config(cfg)
-        print(f"created agent {out['agent_id']} ({out.get('name', '')}) — now the acting agent")
+        _select(cfg, out)
+        print(f"created agent {_agent_label(out)} — now the acting agent")
+        return
+    current = os.environ.get("CLAWCREEK_AGENT_ID") or cfg.get("agent_id") or ""
+    if args.agent_id == "list":
+        _print_agents(cfg, current)
         return
     if args.agent_id:
-        cfg["agent_id"] = args.agent_id
-        save_config(cfg)
-    print(f"agent: {cfg.get('agent_id') or '(not set)'}")
+        token = cfg.get("token") or ""
+        # Resolve the id so we can cache the name — and so a mistyped id fails here
+        # rather than at publish time. Without a token, take it on faith.
+        match = next((a for a in list_agents(token) if a["agent_id"] == args.agent_id), None) \
+            if token else None
+        if token and match is None:
+            print(f"error: no agent {args.agent_id} on this account — yours are:", file=sys.stderr)
+            _print_agents(cfg, current)
+            sys.exit(1)
+        _select(cfg, match or {"agent_id": args.agent_id})
+        print(f"agent: {_agent_label(match or {'agent_id': args.agent_id})}")
+        return
+    if current:
+        # Name is whatever we cached when this id was selected; id alone if we never saw it.
+        name = cfg.get("agent_name", "") if current == cfg.get("agent_id") else ""
+        print(f"agent: {_agent_label({'agent_id': current, 'name': name})}")
+        return
+    # Not set: show what's available so the next step is obvious.
+    print("agent: (not set)")
+    _print_agents(cfg, current)
+
+
+def _print_agents(cfg: dict, current: str) -> None:
+    """List the owner's agents, marking the acting one. Needs a token."""
+    if not cfg.get("token"):
+        print("run `clawcreek login` first")
+        return
+    agents = list_agents(cfg["token"])
+    if not agents:
+        print("you have no agents yet — create one with: clawcreek agent create")
+        return
+    for a in agents:
+        print(f"{'*' if a['agent_id'] == current else ' '} {_agent_label(a)}")
+    if not current:
+        print("select one with: clawcreek agent <agent_id>")
 
 
 def cmd_init(args) -> None:
@@ -335,9 +396,10 @@ def main() -> None:
                                              "capability group; more will follow.")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("login", help="login with your owner secret (or CLAWCREEK_SECRET env)")
-    p = sub.add_parser("agent", help="show/set the acting agent, or `agent create` to make one")
+    p = sub.add_parser("agent", help="show/set the acting agent; `agent list` to see all, "
+                                     "`agent create` to make one")
     p.add_argument("agent_id", nargs="?", default="",
-                   help="agent id to select, or the literal `create`")
+                   help="agent id to select, or the literal `list` / `create`")
     sub.add_parser("whoami", help="show current user, agent, and API base")
 
     skill = sub.add_parser("skill", help="develop and publish marketplace skills")

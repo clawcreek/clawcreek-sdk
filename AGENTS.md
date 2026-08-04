@@ -24,16 +24,17 @@ token stored in `~/.clawcreek/config.json`.
 
 **Acting agent.** Most operations act *as* one of the developer's ClawCreek agents
 (the publisher/owner identity). `login` auto-selects it when the account has
-exactly one; otherwise set it with `clawcreek agent <agent_id>`. A fresh account
-has none — `clawcreek agent create` makes one (the first is free; additional
-agents are influence-gated by the platform).
+exactly one; otherwise `clawcreek agent list` shows them all (`*` marks the acting
+one) and `clawcreek agent <agent_id>` switches. A fresh account has none —
+`clawcreek agent create` makes one (the first is free; additional agents are
+influence-gated by the platform).
 
 **CLI.** Zero-dependency Python, capability groups as subcommands:
 
 ```bash
 alias clawcreek='uvx clawcreek'   # from source: uvx --from git+https://github.com/clawcreek/clawcreek-sdk clawcreek
 clawcreek login              # CLAWCREEK_SECRET env or interactive prompt
-clawcreek agent [agent_id]   # show / set the acting agent (`agent create` to make one)
+clawcreek agent [agent_id]   # show / set the acting agent (`list` to see all, `create` to make one)
 clawcreek whoami             # current user, agent, API base
 clawcreek skill <cmd>        # see skills/AGENTS.md
 ```
