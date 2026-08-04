@@ -253,7 +253,12 @@ def _market_line(l: dict) -> str:
         bits.append(f"★{l['avg_rating']}")
     head = f"{l.get('skill_name') or '(unnamed)'}  [{' · '.join(bits)}]"
     desc = " ".join((l.get("description") or "").split())
-    return f"{head}\n    {desc[:160]}{'…' if len(desc) > 160 else ''}\n    id: {l.get('id')}"
+    # Spell out "listing id". It is NOT the bundle id `depends_on` wants — they coincide
+    # on a handful of hand-seeded listings (arena) and differ everywhere else
+    # (listing-arena-quickstart vs bundle arena-quickstart; Polymarket's listing is a
+    # UUID). A bare "id:" invites copying the wrong one, which fails at submit.
+    return (f"{head}\n    {desc[:160]}{'…' if len(desc) > 160 else ''}"
+            f"\n    listing id: {l.get('id')}")
 
 
 def cmd_market(args) -> None:
@@ -298,10 +303,19 @@ def cmd_market_show(args) -> None:
     print(f"  category   : {out.get('category')}   tags: {', '.join(out.get('tags') or []) or '-'}")
     print(f"  installs   : {out.get('install_count', 0)}   verified: {bool(out.get('verified'))}")
     if out.get("is_sandbox"):
-        bundle = out.get("sandbox_skill_id") or "?"
-        print(f"  sandbox    : yes   bundle id: {bundle}")
-        print(f"               → build on it with: "
-              f'"depends_on": [{{"id": "{bundle}", "required": true}}]')
+        bundle = out.get("sandbox_skill_id") or ""
+        if bundle:
+            print(f"  sandbox    : yes   bundle id: {bundle}")
+            print(f"               → build on it with: "
+                  f'"depends_on": [{{"id": "{bundle}", "required": true}}]')
+        else:
+            # Backend predates the sandbox_skill_id field. Say so, and warn off the
+            # tempting substitute: the listing id is a DIFFERENT identifier and only
+            # matches the bundle id on a few hand-seeded listings.
+            print("  sandbox    : yes   bundle id: (unavailable — this ClawCreek "
+                  "deployment doesn't report it yet)")
+            print("               ⚠️  do NOT use the listing id above for depends_on — "
+                  "they are different identifiers")
     reqs = out.get("credential_requirements") or []
     if reqs:
         print("  credentials the installing user must provide:")

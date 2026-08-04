@@ -74,6 +74,17 @@ def test_market_line_marks_an_unknown_bundle_id():
     assert "sandbox:?" in line
 
 
+def test_market_line_labels_the_listing_id_as_such():
+    """The listing id is NOT the bundle id `depends_on` wants. They coincide on a few
+    hand-seeded listings (arena) and differ everywhere else — `listing-arena-quickstart`
+    vs bundle `arena-quickstart`, and a UUID for anything submitted through the form. A
+    bare `id:` invites copying the wrong one."""
+    line = _market_line({"id": "listing-arena-quickstart", "skill_name": "Quickstart",
+                         "is_sandbox": True, "sandbox_skill_id": "arena-quickstart"})
+    assert "listing id: listing-arena-quickstart" in line
+    assert "sandbox:arena-quickstart" in line
+
+
 if __name__ == "__main__":
     test_build_zip()
     test_build_zip_caps()
@@ -82,4 +93,5 @@ if __name__ == "__main__":
     test_market_line_shows_the_bundle_id()
     test_market_line_survives_a_sparse_listing()
     test_market_line_marks_an_unknown_bundle_id()
+    test_market_line_labels_the_listing_id_as_such()
     print("ok")
