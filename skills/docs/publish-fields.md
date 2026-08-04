@@ -80,23 +80,31 @@ At run time:
 - if a required parent was uninstalled, or is paused for non-payment, the run refuses
   with a message naming it (the two cases get different wording — the fixes differ)
 
-### Credentials you inherit — and the ones you don't
+### Credentials you inherit
 
 > ⚠️ **Read this before declaring a parent.**
 
-- You **do** receive the credentials the installing user filled in for the parent (its
-  `source: "owner"` entries). Without that you couldn't drive the parent's CLI, and the
-  user would have to type the same key twice.
-- You do **not** receive the parent's `source: "platform"` or `source: "skill_self"`
-  credentials. Those are granted per-listing against the **running** skill's own
-  verification status, and inheriting them would route around that gate. If you need one,
-  declare it yourself — and note secret-tier providers are only granted to
-  platform-verified official skills.
+**You receive every credential the parent holds** — the ones the installing user typed
+(`source: "owner"`), the identity the parent minted for itself (`skill_self`), *and* the
+ones the platform injects (`platform`, including secret-tier ones such as the agent's
+wallet private key). Anything narrower wouldn't work: a parent like `arena` holds no
+owner-typed credential at all, so a child limited to those could authenticate to nothing.
 
-Because a declared parent hands you the installing user's secrets for that parent,
-**human review scrutinises every skill that declares `depends_on`**. Declare a parent only
-when your skill genuinely drives it, and say so plainly in both `description` and
-`SKILL.md`. An unexplained dependency on a credential-bearing skill is a reject.
+That is a genuine transfer of the installing user's secrets — and of spending power — to
+**your** code. Two consequences you should plan around:
+
+- **The install dialog says so, item by item, with the sensitive ones flagged.** Buyers see
+  exactly what they hand over before they install. A dependency they can't justify is a
+  dependency they won't accept.
+- **Human review is the gate, and it is applied hardest here.** Reaching a secret-tier
+  credential by declaring `depends_on` needs only review, whereas declaring the provider
+  yourself needs a platform-verified listing. Reviewers know that, and they check it.
+
+So: declare a parent only when your skill genuinely drives it, use the inherited
+credentials only for what you described, and say plainly in both `description` and
+`SKILL.md` why you need it. An unexplained dependency on a credential-bearing skill is a
+reject; using an inherited credential for anything other than its stated purpose — logging
+it, echoing it, sending it anywhere but the service that issued it — is a ban.
 
 ## `sandbox` object
 

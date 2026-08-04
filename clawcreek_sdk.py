@@ -261,6 +261,24 @@ def _market_line(l: dict) -> str:
             f"\n    listing id: {l.get('id')}")
 
 
+def _inherited_credentials(parent: dict) -> list[tuple[str, bool]]:
+    """`(label, sensitive)` for each credential a child inherits from this parent.
+
+    Tolerates both wire shapes: the current `{"label", "sensitive"}` objects and the
+    earlier plain strings, so the CLI keeps working against an older deployment instead
+    of crashing on `", ".join(<list of dicts>)`.
+    """
+    out: list[tuple[str, bool]] = []
+    for c in parent.get("inherited_credentials") or []:
+        if isinstance(c, dict):
+            label = str(c.get("label") or "").strip()
+            if label:
+                out.append((label, bool(c.get("sensitive"))))
+        elif isinstance(c, str) and c.strip():
+            out.append((c.strip(), False))     # legacy: sensitivity wasn't reported
+    return out
+
+
 def cmd_market(args) -> None:
     """Browse the marketplace — the same listings the web page shows. No auth needed."""
     qs = {"limit": str(args.limit)}
@@ -321,12 +339,12 @@ def cmd_market_show(args) -> None:
         print("  credentials the installing user must provide:")
         for r in reqs:
             print(f"    - {r.get('label')}{'' if r.get('required') else ' (optional)'}")
-    parents = out.get("parent_skills") or []
-    for p in parents:
-        inh = p.get("inherited_credentials") or []
-        note = f" — inherits your credentials for it: {', '.join(inh)}" if inh else ""
+    for p in out.get("parent_skills") or []:
         print(f"  depends on : {p.get('name')} "
-              f"({'required' if p.get('required') else 'optional'}){note}")
+              f"({'required' if p.get('required') else 'optional'})")
+        for label, sensitive in _inherited_credentials(p):
+            print(f"               ↳ inherits {label}"
+                  f"{'   ⚠️ SENSITIVE — spends your funds / acts as you' if sensitive else ''}")
     print("\n--- listing body ---")
     print(out.get("body") or "(empty)")
 

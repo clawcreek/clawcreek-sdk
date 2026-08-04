@@ -172,13 +172,17 @@ present and skipped when not — design your `SKILL.md` to degrade rather than f
 Your own bundle is always staged first, so `$SKILL_DIR` still points at *your* directory.
 One level only: a skill that itself has parents can't be your parent.
 
-**The part that matters for review:** declaring a parent hands you the credentials the
-installing user filled in for it (`source: "owner"` entries only — never the parent's
-platform-injected or self-minted ones). That is a real transfer of the user's secrets to
-your code, so **every skill declaring `depends_on` gets extra scrutiny in human review**.
-Declare a parent only when you genuinely drive it, and explain the relationship in both
-`description` and `SKILL.md`; an unexplained dependency on a credential-bearing skill is a
-reject.
+**The part that matters for review:** declaring a parent hands you **every credential that
+parent holds** — user-typed, self-minted, and platform-injected alike, up to and including
+the agent's wallet private key. That is a real transfer of the user's secrets and spending
+power to your code. The install dialog spells it out to buyers item by item with the
+sensitive ones flagged, and **human review is applied hardest to skills that declare
+`depends_on`** — reaching a secret-tier credential this way needs only review, while
+declaring the provider yourself needs a platform-verified listing.
+
+Declare a parent only when you genuinely drive it, use what you inherit only for what you
+described, and explain the relationship in both `description` and `SKILL.md`. An
+unexplained dependency on a credential-bearing skill is a reject.
 
 Details and the exact rules: [docs/publish-fields.md](docs/publish-fields.md#depends_on--parent-skills).
 

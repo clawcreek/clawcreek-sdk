@@ -5,7 +5,14 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from clawcreek_sdk import MAX_FILE_BYTES, _market_line, _money, build_zip, encode_multipart
+from clawcreek_sdk import (
+    MAX_FILE_BYTES,
+    _inherited_credentials,
+    _market_line,
+    _money,
+    build_zip,
+    encode_multipart,
+)
 
 
 def test_build_zip():
@@ -85,6 +92,29 @@ def test_market_line_labels_the_listing_id_as_such():
     assert "sandbox:arena-quickstart" in line
 
 
+def test_inherited_credentials_reads_the_object_shape():
+    """A parent hands the child EVERY credential it holds, including platform-injected
+    ones. `sensitive` is the bit that matters to a buyer — it means the child can spend
+    their funds or act as them."""
+    got = _inherited_credentials({"inherited_credentials": [
+        {"label": "钱包私钥", "sensitive": True},
+        {"label": "钱包地址", "sensitive": False},
+    ]})
+    assert got == [("钱包私钥", True), ("钱包地址", False)]
+
+
+def test_inherited_credentials_survives_the_legacy_string_shape():
+    """An older deployment returns plain strings. Joining those as if they were objects
+    is what crashed — degrade to 'not marked sensitive' rather than raise."""
+    assert _inherited_credentials({"inherited_credentials": ["钱包私钥"]}) == [("钱包私钥", False)]
+
+
+def test_inherited_credentials_tolerates_junk():
+    for payload in ({}, {"inherited_credentials": None}, {"inherited_credentials": []},
+                    {"inherited_credentials": [{}, {"label": "  "}, 42]}):
+        assert _inherited_credentials(payload) == []
+
+
 if __name__ == "__main__":
     test_build_zip()
     test_build_zip_caps()
@@ -94,4 +124,7 @@ if __name__ == "__main__":
     test_market_line_survives_a_sparse_listing()
     test_market_line_marks_an_unknown_bundle_id()
     test_market_line_labels_the_listing_id_as_such()
+    test_inherited_credentials_reads_the_object_shape()
+    test_inherited_credentials_survives_the_legacy_string_shape()
+    test_inherited_credentials_tolerates_junk()
     print("ok")
