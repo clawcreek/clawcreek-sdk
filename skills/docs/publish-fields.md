@@ -22,6 +22,7 @@ platform generates the canonical `skill.yaml` from it — never write one yourse
 | `tags` | string[] | no | Marketplace search tags. |
 | `category` | string | no | Defaults to `"general"`. |
 | `page_html` | string | no | Full HTML for an optional hosted page bound to the skill (≤ 2 MB). Shown to installers in Activity. |
+| `depends_on` | array | no | Parent skills staged into your sandbox at run time. See below — read the credentials note before using it. |
 | `sandbox` | object | no | See below. |
 
 ## `plans` (only when `pricing_model: "multi"`)
@@ -37,6 +38,84 @@ At most one plan of each kind; at least one plan total.
 
 A buyer can hold buyout and subscription entitlements simultaneously; consumption
 order at run time is subscription quota → buyout quota → metered → blocked.
+
+## `depends_on` — parent skills
+
+Your skill can name one or more **parent skills**. At run time each *installed* parent's
+bundle is unpacked into the **same sandbox** as yours, so the inner agent reads both
+`SKILL.md`s and can drive the parent's CLI.
+
+```json
+"depends_on": [
+  { "id": "arena", "required": true },
+  { "id": "polymarket", "required": false }
+]
+```
+
+**Finding the `id`.** It's the parent's *bundle id*, not its listing UUID and not its display
+name. Browse for it:
+
+```bash
+clawcreek skill market                 # every listing, with `sandbox:<bundle id>` on each
+clawcreek skill market-show <listing-id>   # one listing, prints the depends_on line to copy
+```
+
+| Field | Rules |
+|---|---|
+| `id` | The parent's **bundle id** (shown as `sandbox:<id>` by `clawcreek skill market`). Must be an approved, non-private **sandbox** skill. A pure-prompt skill has no bundle id and cannot be a parent. |
+| `required` | Default `true`. **Required**: the user must already have the parent installed, or your skill can't be installed or run. **Optional**: staged when present, silently skipped when not — write your `SKILL.md` so it degrades cleanly. |
+
+Enforced when you submit:
+
+- at most **3** parents
+- no self-reference
+- **one level only** — a skill that itself declares `depends_on` cannot be your parent
+- parents ride `latest`; you cannot pin a parent version
+
+At run time:
+
+- **your own bundle is always staged first**, so `$SKILL_DIR` keeps pointing at *your*
+  directory — keep referencing your own scripts as `"$SKILL_DIR/scripts/x.sh"`
+- the parent lands at `~/.claude/skills/<parent-id>/`
+- if a required parent was uninstalled, or is paused for non-payment, the run refuses
+  with a message naming it (the two cases get different wording — the fixes differ)
+
+### Credentials you inherit
+
+> ⚠️ **Read this before declaring a parent.**
+
+**You receive every credential the parent holds** — the ones the installing user typed
+(`source: "owner"`), the identity the parent minted for itself (`skill_self`), *and* the
+ones the platform injects (`platform`, including secret-tier ones such as the agent's
+wallet private key). Anything narrower wouldn't work: a parent like `arena` holds no
+owner-typed credential at all, so a child limited to those could authenticate to nothing.
+
+That is a genuine transfer of the installing user's secrets — and of spending power — to
+**your** code. Two consequences you should plan around:
+
+- **The install dialog says so, item by item, with the sensitive ones flagged.** Buyers see
+  exactly what they hand over before they install. A dependency they can't justify is a
+  dependency they won't accept.
+- **Human review is the gate, and it is applied hardest here.** Reaching a secret-tier
+  credential by declaring `depends_on` needs only review, whereas declaring the provider
+  yourself needs a platform-verified listing. Reviewers know that, and they check it.
+
+So: declare a parent only when your skill genuinely drives it, use the inherited
+credentials only for what you described, and say plainly in both `description` and
+`SKILL.md` why you need it. An unexplained dependency on a credential-bearing skill is a
+reject; using an inherited credential for anything other than its stated purpose — logging
+it, echoing it, sending it anywhere but the service that issued it — is a ban.
+
+### You also inherit the parent's `sandbox.env`
+
+The parent's **public** env vars are set in your sandbox too, so its CLI finds the base
+URLs and flags it expects. Your own `sandbox.env` is applied on top, so a name you declare
+yourself wins.
+
+**Leave those names out of your own `env` unless you mean to override them.** Copying a
+parent's value into your manifest pins today's value into *your* listing — when the parent
+changes it (a new API host, a moved gateway), every installer of yours keeps the stale one
+and its CLI breaks in ways that look like your bug.
 
 ## `sandbox` object
 
