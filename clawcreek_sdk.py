@@ -31,7 +31,15 @@ CONFIG_PATH = Path.home() / ".clawcreek" / "config.json"
 MAX_FILES = 400
 MAX_FILE_BYTES = 2 * 1024 * 1024
 MAX_TOTAL_BYTES = 20 * 1024 * 1024
-EXCLUDE_NAMES = {"publish.json", ".DS_Store"}
+# Two kinds of exclusion, deliberately separate — they differ in scope.
+# Root-only: submission metadata, which is defined by its position. A `reference/publish.json`
+# an author ships as an example is content, and swallowing it silently would be wrong.
+EXCLUDE_ROOT = {"publish.json"}
+# Anywhere: build junk, which is junk at any depth. `node_modules` matters most — it isn't
+# just noise, it blows the 400-file / 20MB caps, and the resulting "文件数超限" tells an author
+# nothing about the cause. (Dotfiles like .DS_Store / .git are already covered by the
+# leading-dot rule below.)
+EXCLUDE_ANYWHERE = {"__pycache__", "node_modules", "__MACOSX", ".pytest_cache"}
 
 
 # ── config ────────────────────────────────────────────────────────────────────
@@ -121,14 +129,17 @@ def encode_multipart(fields: dict[str, str], file_field: str, filename: str,
 def build_zip(skill_dir: Path) -> bytes:
     """Zip the skill dir contents at the archive ROOT, mirroring server-side caps.
     Excludes publish.json (submission metadata, not skill content), hidden files/dirs,
-    and refuses symlinks (the server rejects them anyway)."""
+    build junk at any depth (see EXCLUDE_ANYWHERE), and refuses symlinks (the server
+    rejects them anyway)."""
     if not (skill_dir / "SKILL.md").is_file():
         die(f"{skill_dir}/SKILL.md not found — every skill needs one (see AGENTS.md)")
     files: list[tuple[str, Path]] = []
     total = 0
     for p in sorted(skill_dir.rglob("*")):
         rel = p.relative_to(skill_dir)
-        if any(part.startswith(".") for part in rel.parts) or rel.parts[0] in EXCLUDE_NAMES:
+        if (any(part.startswith(".") for part in rel.parts)
+                or rel.parts[0] in EXCLUDE_ROOT
+                or any(part in EXCLUDE_ANYWHERE for part in rel.parts)):
             continue
         if p.is_symlink():
             die(f"symlink not allowed in skill package: {rel}")

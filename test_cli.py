@@ -30,6 +30,39 @@ def test_build_zip():
         assert names == {"SKILL.md", "scripts/run.sh"}, names
 
 
+def test_build_zip_drops_build_junk_at_any_depth():
+    """Junk lives one level down, where a root-only check never sees it. `__pycache__`
+    appears the moment an author runs their own script; `node_modules` after one
+    `npm install` — and that one doesn't just add noise, it blows the 400-file / 20MB
+    caps and the server answers "文件数超限", which points at nothing useful."""
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        (root / "SKILL.md").write_text("---\nname: x\ndescription: y\n---\n")
+        (root / "scripts").mkdir()
+        (root / "scripts" / "run.py").write_text("print(1)")
+        (root / "scripts" / "__pycache__").mkdir()
+        (root / "scripts" / "__pycache__" / "run.cpython-312.pyc").write_bytes(b"\0\0")
+        (root / "assets").mkdir()
+        (root / "assets" / "node_modules").mkdir()
+        (root / "assets" / "node_modules" / "left-pad.js").write_text("//")
+        names = set(zipfile.ZipFile(io.BytesIO(build_zip(root))).namelist())
+        assert names == {"SKILL.md", "scripts/run.py"}, names
+
+
+def test_build_zip_keeps_a_nested_publish_json():
+    """publish.json is excluded because of WHERE it is, not what it's called — it's the
+    submission form at the package root. One shipped as an example under reference/ is
+    content, and silently dropping it would be a surprise."""
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        (root / "SKILL.md").write_text("---\nname: x\ndescription: y\n---\n")
+        (root / "publish.json").write_text("{}")
+        (root / "reference").mkdir()
+        (root / "reference" / "publish.json").write_text("{}")   # an example, keep it
+        names = set(zipfile.ZipFile(io.BytesIO(build_zip(root))).namelist())
+        assert names == {"SKILL.md", "reference/publish.json"}, names
+
+
 def test_build_zip_caps():
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
@@ -136,6 +169,8 @@ def test_the_two_not_live_yet_statuses_say_so():
 
 if __name__ == "__main__":
     test_build_zip()
+    test_build_zip_drops_build_junk_at_any_depth()
+    test_build_zip_keeps_a_nested_publish_json()
     test_build_zip_caps()
     test_multipart()
     test_money_covers_every_pricing_model()

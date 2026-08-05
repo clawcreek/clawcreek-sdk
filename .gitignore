@@ -4,3 +4,6 @@ dist/
 build/
 .venv/
 uv.lock
+
+# private skill source — packages are uploaded to the platform, not committed here
+/arena-bounty-hunter/
