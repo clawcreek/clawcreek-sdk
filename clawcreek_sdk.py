@@ -435,61 +435,41 @@ def cmd_market_show(args) -> None:
     print(out.get("body") or "(empty)")
 
 
-# The only two tiers the server reports. `interface` = logged in, not installed;
-# `full` = installed. Anything else it could have said (private / unapproved listing)
-# arrives as a 4xx and dies in request(), so it never reaches the renderer.
-#
-# `_docs_render` CONSULTS this — deliberately, not decoratively. Treating "not full" as
-# "the lower tier" is only safe for values we recognise: an unknown tier would otherwise be
-# reported as "the author didn't write one" when the truth might be "you may not see it".
-DOCS_ACCESS_TIERS = ("interface", "full")
-
-
 def _docs_render(out: dict) -> str:
-    """Format a /docs payload. Pure — every branch is worth a test, and the server is
-    another deployment that may be older than this CLI, so read every field with .get()."""
+    """Format a /docs payload.
+
+    Pure, so each branch is testable — the repo's convention for anything with output
+    worth getting right (`_market_line`, `_money`).
+
+    Everything it says is read off the payload rather than reasoned from the access tier.
+    `withheld` is the server stating what it held back, and the full tier always sends it
+    empty, so "is there more behind an install" is an observation, not a deduction. The
+    tier itself is printed in the header and otherwise unused: it's a label, and a label
+    is the thing most likely to gain a new value that this CLI has never heard of.
+    """
     name = out.get("name") or out.get("skill_id") or "(unnamed)"
-    access = out.get("access")
     head = (f"# {name}  ({out.get('skill_id') or '?'} @ {out.get('version') or '?'})"
-            f"  [{access or '?'}]")
+            f"  [{out.get('access') or '?'}]")
     if out.get("error"):
         # Header first on purpose: it names WHICH skill failed, which matters when the
         # error is a bare NoSuchKey.
         return f"{head}\n\nerror: {out['error']}"
 
-    files = out.get("files") or []
+    # .get() throughout: this is a public CLI pointed at whatever deployment the user
+    # names, so a payload from an older or newer backend must degrade, not traceback.
+    files = [f for f in (out.get("files") or []) if isinstance(f, dict)]
     withheld = [w for w in (out.get("withheld") or []) if w]
-    # An access tier we don't recognise — a newer backend, or a payload so empty we know
-    # nothing at all. EVERY claim below about *why* something is absent is inferred from
-    # the tier, so none of them may be made here: not "the author didn't write one", and
-    # not "install it and you'll get the rest". Whatever files did arrive are real, so
-    # they still get rendered; only the explanations are withheld.
-    unknown_tier = access not in DOCS_ACCESS_TIERS
-    tier_note = (f"this deployment reports an access tier this CLI doesn't understand "
-                 f"(`{access}`), so it can't tell you what is missing or why — upgrade "
-                 f"the SDK (`uvx clawcreek@latest`)")
-    if not files and unknown_tier:
-        return f"{head}\n\n{tier_note}"
+
     if not files:
-        # Three different dead ends, three different next steps. `full` means we were
-        # allowed everything and there simply is nothing; otherwise it's the lower tier,
-        # where `withheld` distinguishes "installing unlocks more" from "nothing exists".
-        if access == "full":
-            return f"{head}\n\n(no documentation in this bundle)"
-        body = ("This skill has no INTERFACE.md (its author hasn't written the note for "
-                "downstream authors).")
         if withheld:
-            # No flag to suggest — the server picks the tier from your installs.
-            body += "\nInstall it, then run this again to read: " + ", ".join(withheld)
-        else:
-            body += ("\nThere is nothing more to read even after installing — ask the "
-                     "author, or use `clawcreek skill market-show` for the listing.")
-        return f"{head}\n\n{body}"
+            return (f"{head}\n\nNo INTERFACE.md — this author hasn't written the note for "
+                    f"downstream authors.\nInstall the skill to read what it does ship: "
+                    + ", ".join(withheld))
+        return (f"{head}\n\nNo documentation came back for this skill — ask its author, "
+                f"or see `clawcreek skill market-show` for the listing.")
 
     parts = [head]
     for f in files:
-        if not isinstance(f, dict):
-            continue
         parts.append(f"\n{'=' * 70}\n{f.get('path') or '?'}\n{'=' * 70}\n")
         parts.append((f.get("content") or "").rstrip())
     if out.get("truncated"):
@@ -497,10 +477,7 @@ def _docs_render(out: dict) -> str:
                      "the tail was dropped")
     if withheld:
         parts.append(f"\n— withheld ({len(withheld)}): " + ", ".join(withheld))
-        # "install the skill to read these" is a claim about WHY they're withheld, and
-        # that only follows from a tier we understand.
-        parts.append(tier_note if unknown_tier else
-                     (out.get("access_hint") or "install the skill to read these"))
+        parts.append(out.get("access_hint") or "install the skill to read these")
     return "\n".join(parts)
 
 

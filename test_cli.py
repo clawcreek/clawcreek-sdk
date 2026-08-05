@@ -6,7 +6,6 @@ import zipfile
 from pathlib import Path
 
 from clawcreek_sdk import (
-    DOCS_ACCESS_TIERS,
     MAX_FILE_BYTES,
     _STATUS_HELP,
     _docs_render,
@@ -209,7 +208,7 @@ def test_docs_render_survives_a_sparse_payload():
     files) is not grounds for telling the reader the author skipped their INTERFACE.md."""
     out = _docs_render({})
     assert "(unnamed)" in out and "?" in out
-    assert "no INTERFACE.md" not in out
+    assert "Install the skill" not in out   # nothing withheld → don't invent a next step
 
 
 def test_docs_render_survives_a_file_missing_its_fields():
@@ -217,10 +216,13 @@ def test_docs_render_survives_a_file_missing_its_fields():
     assert "SKILL.md" in out          # rendered what it could, dropped what it couldn't
 
 
-def test_docs_render_tells_an_uninstalled_reader_how_to_get_the_rest():
+def test_something_withheld_means_installing_unlocks_it():
+    """The other half: the server says it held things back, so name them and say how to
+    get them. That the caller is on the lower tier is implied by `withheld` being
+    non-empty — the full tier always sends it empty."""
     out = _docs_render(_payload(withheld=["SKILL.md", "reference/cli.md"]))
-    assert "no INTERFACE.md" in out
-    assert "Install it" in out and "reference/cli.md" in out
+    assert "No INTERFACE.md" in out
+    assert "Install the skill" in out and "reference/cli.md" in out
 
 
 def test_docs_render_never_suggests_a_flag_that_does_not_exist():
@@ -232,20 +234,14 @@ def test_docs_render_never_suggests_a_flag_that_does_not_exist():
         assert "--full" not in out
 
 
-def test_docs_render_does_not_dead_end_when_installing_would_not_help():
-    """Lower tier, nothing withheld → installing unlocks nothing. Saying only 'the author
-    didn't write one' leaves the reader with no next step."""
-    out = _docs_render(_payload(withheld=[]))
-    assert "no INTERFACE.md" in out
-    assert "ask the" in out or "market-show" in out
-
-
-def test_docs_render_distinguishes_an_empty_bundle_from_a_gated_one():
-    """`full` means nothing was held back — so an empty result is genuinely empty, and
-    must NOT read as 'install it to see more'."""
-    out = _docs_render(_payload(access="full", files=[], withheld=[]))
-    assert "no documentation in this bundle" in out
-    assert "Install it" not in out
+def test_nothing_withheld_means_installing_would_not_help():
+    """Nothing came back AND nothing is being held back — so there is nothing to unlock,
+    and saying "install it" would send the reader down a dead end. `withheld` is the
+    server's own statement, which is why this needs no reasoning about access tiers."""
+    for payload in (_payload(withheld=[]), _payload(access="full", withheld=[])):
+        out = _docs_render(payload)
+        assert "Install the skill" not in out
+        assert "ask its author" in out or "market-show" in out
 
 
 def test_docs_render_admits_truncation():
@@ -253,57 +249,6 @@ def test_docs_render_admits_truncation():
     out = _docs_render(_payload(access="full", truncated=True,
                                 files=[{"path": "SKILL.md", "content": "x"}]))
     assert "truncated" in out
-
-
-def test_an_unknown_access_tier_is_not_reported_as_a_missing_doc():
-    """`_docs_render` treats "not full" as the lower tier, which is only safe for tiers it
-    recognises. A backend that grows a third one would otherwise have its value announced
-    as "the author didn't write one" — when the truth might be "you may not see it".
-
-    Note this asserts the RENDERER's behaviour, not the constant's value. An earlier
-    version of this test read `assert DOCS_ACCESS_TIERS == (...)`, i.e. a literal against a
-    literal: nothing in the code path consulted the constant, so a new server tier left it
-    green and the mislabel shipped anyway. A tripwire only works if the code walks into it.
-    """
-    out = _docs_render(_payload(access="weird_new_tier", files=[]))
-    assert "no INTERFACE.md" not in out
-    assert "weird_new_tier" in out and "upgrade" in out.lower()
-
-
-def test_an_unknown_tier_does_not_promise_that_installing_unlocks_the_rest():
-    """The same mislabel, one branch over — and the branch the first version of this
-    tripwire missed, because it only ever passed `files=[]`.
-
-    With files present the renderer falls through to the trailing hint, which used to say
-    "install the skill to read these": another claim about WHY something is withheld,
-    inferred from a tier we don't understand. The files themselves are real, so they must
-    still be shown — it is only the explanation that has to be withheld.
-    """
-    out = _docs_render(_payload(access="weird_new_tier",
-                                files=[{"path": "INTERFACE.md", "content": "hi"}],
-                                withheld=["SKILL.md"]))
-    assert "INTERFACE.md" in out and "hi" in out      # real content still rendered
-    assert "install the skill to read these" not in out
-    assert "weird_new_tier" in out and "upgrade" in out.lower()
-
-
-def test_a_known_tier_still_gets_told_how_to_unlock_the_rest():
-    """The flip side of the guard above: suppressing the hint for EVERY tier would strip
-    the one actionable line the lower tier exists to deliver."""
-    out = _docs_render(_payload(access="interface",
-                                files=[{"path": "INTERFACE.md", "content": "hi"}],
-                                withheld=["SKILL.md"]))
-    assert "install the skill to read these" in out
-    assert "upgrade" not in out.lower()
-
-
-def test_the_recognised_tiers_are_the_ones_the_renderer_accepts():
-    """The flip side: both known tiers must pass through to the normal messaging, or the
-    guard above would reject everything and the CLI would tell every user to upgrade."""
-    for tier in DOCS_ACCESS_TIERS:
-        out = _docs_render(_payload(access=tier, files=[{"path": "a.md", "content": "x"}]))
-        assert "upgrade" not in out.lower()
-        assert "a.md" in out
 
 
 if __name__ == "__main__":
@@ -327,13 +272,8 @@ if __name__ == "__main__":
     test_docs_render_names_the_skill_even_when_it_failed()
     test_docs_render_survives_a_sparse_payload()
     test_docs_render_survives_a_file_missing_its_fields()
-    test_docs_render_tells_an_uninstalled_reader_how_to_get_the_rest()
+    test_something_withheld_means_installing_unlocks_it()
     test_docs_render_never_suggests_a_flag_that_does_not_exist()
-    test_docs_render_does_not_dead_end_when_installing_would_not_help()
-    test_docs_render_distinguishes_an_empty_bundle_from_a_gated_one()
+    test_nothing_withheld_means_installing_would_not_help()
     test_docs_render_admits_truncation()
-    test_an_unknown_access_tier_is_not_reported_as_a_missing_doc()
-    test_an_unknown_tier_does_not_promise_that_installing_unlocks_the_rest()
-    test_a_known_tier_still_gets_told_how_to_unlock_the_rest()
-    test_the_recognised_tiers_are_the_ones_the_renderer_accepts()
     print("ok")

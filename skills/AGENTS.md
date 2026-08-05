@@ -150,16 +150,14 @@ every skill with `sandbox:<bundle id>` on the card, `market-show` prints the exa
 `depends_on` line to copy:
 
 ```bash
-clawcreek skill market "arena"                      # cards show `sandbox:<bundle id>`
+clawcreek skill market "arena"        # cards show `sandbox:<bundle id>`
 clawcreek skill market-show <listing-id>
-#   listing id: listing-arena-quickstart      ← what you passed in
-#   sandbox:arena-quickstart                  ← THIS is what depends_on wants
+#   listing id: listing-foo-bar       ← what you passed in
+#   sandbox:foo-bar                   ← THIS is what depends_on wants
 ```
 
-The two ids are different strings — the annotated output above is from `Agent Arena
-Quickstart`, a different skill from `arena`, and shows the two side by side. They coincide
-on a handful of hand-seeded listings and on nothing you submit yourself: a form/SDK
-submission gets a UUID for its listing id.
+The two are different strings: a form/SDK submission gets a UUID for its listing id and
+its own slug for the bundle id. Copying the wrong one fails at submission, not at run time.
 
 ### Read the parent's manual before you write a line
 
@@ -179,11 +177,9 @@ installed — you don't have to install a skill to read the note written for you
 | **logged in** | `INTERFACE.md` — the note the parent's author wrote *for downstream authors* |
 | **installed** | that plus `SKILL.md` and `reference/**.md` — the full manual |
 
-(A login is needed even for the first tier: the server reads the whole bundle off S3 to
-answer, which is too much work to hand out anonymously. Installing is *not* needed.)
-
-Not every parent ships an `INTERFACE.md`; when one doesn't, install it and read `SKILL.md`.
-The docs are always those of the version that will actually be staged (`latest`).
+Both tiers need a login; only the second needs an install. Not every parent ships an
+`INTERFACE.md` — when one doesn't, install it and read `SKILL.md`. Either way you get the
+docs of the version that will actually be staged (`latest`).
 
 **At run time you don't need any of this** — the parent's whole package is unpacked next to
 yours, so your `SKILL.md` can just tell the inner agent to go read it:
