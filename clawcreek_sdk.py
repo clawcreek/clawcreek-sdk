@@ -431,9 +431,15 @@ def cmd_docs(args) -> None:
     bundle's markdown. Writing `depends_on` off the description alone is guesswork.
 
     Two tiers, decided by the server from whether any of your agents has it installed:
-    `INTERFACE.md` is public; `SKILL.md` + `reference/**` need an install.
+    `INTERFACE.md` needs only a login; `SKILL.md` + `reference/**` need an install.
+
+    Login (not install) is required because the server reads the whole bundle off S3 to
+    answer — see the endpoint's docstring. Not `require_auth()`: reading docs needs no
+    acting agent, so don't make someone create one just to look.
     """
-    token = load_config().get("token") or ""      # optional: raises the tier if installed
+    token = load_config().get("token") or ""
+    if not token:
+        die("not logged in — run `clawcreek login` (or set CLAWCREEK_SECRET and run login)")
     out = request("GET", f"/api/v1/marketplace/sandbox-skills/"
                          f"{urllib.parse.quote(args.bundle_id)}/docs", token=token)
     if args.json:
@@ -448,7 +454,7 @@ def cmd_docs(args) -> None:
     if not files:
         # Distinguish "the author never wrote one" from "you're not allowed" — the fix
         # differs (ask the author vs install the skill).
-        if out.get("access") == "public":
+        if out.get("access") != "full":
             print("\nThis skill has no INTERFACE.md (its author hasn't written the "
                   "note for downstream authors).")
             if out.get("withheld"):

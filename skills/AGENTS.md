@@ -165,12 +165,15 @@ clawcreek skill docs arena              # the bundle id, not the listing id
 ```
 
 Two tiers, and the server picks for you based on whether any of your agents has it
-installed:
+installed — you don't have to install a skill to read the note written for you:
 
 | | what you get |
 |---|---|
-| **anyone** | `INTERFACE.md` — the note the parent's author wrote *for downstream authors* |
+| **logged in** | `INTERFACE.md` — the note the parent's author wrote *for downstream authors* |
 | **installed** | that plus `SKILL.md` and `reference/**.md` — the full manual |
+
+(A login is needed even for the first tier: the server reads the whole bundle off S3 to
+answer, which is too much work to hand out anonymously. Installing is *not* needed.)
 
 Not every parent ships an `INTERFACE.md`; when one doesn't, install it and read `SKILL.md`.
 The docs are always those of the version that will actually be staged (`latest`).
@@ -198,7 +201,7 @@ reverse — and note who reads it:
 | | audience | when |
 |---|---|---|
 | `SKILL.md` | the agent inside the sandbox | at run time |
-| `INTERFACE.md` | **another human author** | before they've even installed you |
+| `INTERFACE.md` | **another human author** | before they've installed you |
 
 Worth covering: what env and directories they get; **every credential they inherit, with
 the sensitive ones marked**; what your skill has already done so they don't redo it (a

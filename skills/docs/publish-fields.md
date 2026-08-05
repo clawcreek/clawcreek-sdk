@@ -62,7 +62,7 @@ clawcreek skill docs <bundle-id>       # ← the parent's actual manual. Read it
 ```
 
 **`docs` is the one to read before you write anything.** The listing description is a sales
-line; the interface lives in the bundle. Public tier gives you the parent author's
+line; the interface lives in the bundle. A plain login gets you the parent author's
 `INTERFACE.md` (written for exactly your situation); installing the parent unlocks its
 `SKILL.md` and `reference/**`. Ship an `INTERFACE.md` in your own package too, for whoever
 builds on you — see [AGENTS.md §6](../AGENTS.md#6-building-on-another-skill-depends_on).
