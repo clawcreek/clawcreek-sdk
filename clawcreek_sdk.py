@@ -458,7 +458,8 @@ def cmd_docs(args) -> None:
             print("\nThis skill has no INTERFACE.md (its author hasn't written the "
                   "note for downstream authors).")
             if out.get("withheld"):
-                print("Install it, then re-run with --full to read: "
+                # No flag to suggest — the server picks the tier from your installs.
+                print("Install it, then run this again to read: "
                       + ", ".join(out["withheld"]))
         else:
             print("\n(no documentation in this bundle)")
