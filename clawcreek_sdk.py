@@ -398,6 +398,8 @@ def cmd_market_show(args) -> None:
             print(f"  sandbox    : yes   bundle id: {bundle}")
             print(f"               → build on it with: "
                   f'"depends_on": [{{"id": "{bundle}", "required": true}}]')
+            # The description below is a sales line. The interface is in the bundle.
+            print(f"               → read its manual FIRST: clawcreek skill docs {bundle}")
         else:
             # Backend predates the sandbox_skill_id field. Say so, and warn off the
             # tempting substitute: the listing id is a DIFFERENT identifier and only
@@ -419,6 +421,51 @@ def cmd_market_show(args) -> None:
                   f"{'   ⚠️ SENSITIVE — spends your funds / acts as you' if sensitive else ''}")
     print("\n--- listing body ---")
     print(out.get("body") or "(empty)")
+
+
+def cmd_docs(args) -> None:
+    """A published skill's own documentation — read this BEFORE writing a child skill.
+
+    The marketplace description is a sales line; the real interface (how to drive its
+    CLI, what it already did for you, which credentials come with it) lives in the
+    bundle's markdown. Writing `depends_on` off the description alone is guesswork.
+
+    Two tiers, decided by the server from whether any of your agents has it installed:
+    `INTERFACE.md` is public; `SKILL.md` + `reference/**` need an install.
+    """
+    token = load_config().get("token") or ""      # optional: raises the tier if installed
+    out = request("GET", f"/api/v1/marketplace/sandbox-skills/"
+                         f"{urllib.parse.quote(args.bundle_id)}/docs", token=token)
+    if args.json:
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+        return
+    files = out.get("files") or []
+    print(f"# {out.get('name')}  ({out.get('skill_id')} @ {out.get('version')})  "
+          f"[{out.get('access')}]")
+    if out.get("error"):
+        print(f"\nerror: {out['error']}")
+        return
+    if not files:
+        # Distinguish "the author never wrote one" from "you're not allowed" — the fix
+        # differs (ask the author vs install the skill).
+        if out.get("access") == "public":
+            print("\nThis skill has no INTERFACE.md (its author hasn't written the "
+                  "note for downstream authors).")
+            if out.get("withheld"):
+                print("Install it, then re-run with --full to read: "
+                      + ", ".join(out["withheld"]))
+        else:
+            print("\n(no documentation in this bundle)")
+        return
+    for f in files:
+        print(f"\n{'=' * 70}\n{f['path']}\n{'=' * 70}\n")
+        print(f["content"].rstrip())
+    if out.get("truncated"):
+        print("\n⚠️  truncated — this bundle's docs exceed the size cap; "
+              "the tail was dropped")
+    if out.get("withheld"):
+        print(f"\n— withheld ({len(out['withheld'])}): " + ", ".join(out["withheld"]))
+        print(out.get("access_hint") or "install the skill to read these")
 
 
 def cmd_fees(args) -> None:
@@ -579,12 +626,18 @@ def main() -> None:
                                           "(what you put in depends_on)")
     p.add_argument("listing_id")
     p.add_argument("--json", action="store_true")
+    p = ss.add_parser("docs", help="read a published skill's own docs by BUNDLE id — do "
+                                   "this before writing a skill that depends_on it")
+    p.add_argument("bundle_id", help="the bundle id from `market` / `market-show`, "
+                                     "NOT the listing id")
+    p.add_argument("--json", action="store_true")
 
     args = ap.parse_args()
     if args.cmd == "skill":
         {"init": cmd_init, "validate": cmd_validate, "publish": cmd_publish,
          "status": cmd_status, "fees": cmd_fees,
-         "market": cmd_market, "market-show": cmd_market_show}[args.skill_cmd](args)
+         "market": cmd_market, "market-show": cmd_market_show,
+         "docs": cmd_docs}[args.skill_cmd](args)
     else:
         {"login": cmd_login, "agent": cmd_agent, "whoami": cmd_whoami}[args.cmd](args)
 

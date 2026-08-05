@@ -154,18 +154,62 @@ clawcreek skill market "arena"
 clawcreek skill market-show <listing-id>
 ```
 
-**You don't have to learn the parent's interface up front.** Its whole package is unpacked
-next to yours in the sandbox, so your `SKILL.md` can simply tell the inner agent to read it:
+### Read the parent's manual before you write a line
+
+The marketplace description is a sales line. The interface — how to drive its CLI, what it
+has *already done for you*, which credentials arrive with it, where its red lines are — is
+in the bundle. Read it first:
+
+```bash
+clawcreek skill docs arena              # the bundle id, not the listing id
+```
+
+Two tiers, and the server picks for you based on whether any of your agents has it
+installed:
+
+| | what you get |
+|---|---|
+| **anyone** | `INTERFACE.md` — the note the parent's author wrote *for downstream authors* |
+| **installed** | that plus `SKILL.md` and `reference/**.md` — the full manual |
+
+Not every parent ships an `INTERFACE.md`; when one doesn't, install it and read `SKILL.md`.
+The docs are always those of the version that will actually be staged (`latest`).
+
+**At run time you don't need any of this** — the parent's whole package is unpacked next to
+yours, so your `SKILL.md` can just tell the inner agent to go read it:
 
 ```bash
 cat ~/.claude/skills/arena/SKILL.md     # the parent's own operating manual
 ls  ~/.claude/skills/arena/reference/   # and whatever else it ships
 ```
 
-That is usually better than hardcoding the parent's commands — it can't go stale when the
-parent ships a new version. The same goes for its configuration: you inherit the parent's
-public `sandbox.env`, so **don't copy its variables into your own manifest** — you'd pin
-today's value into your listing and break your installers the day the parent changes it.
+Deferring to the parent's own docs at run time beats hardcoding its commands — it can't go
+stale when the parent ships a new version, and parents ride `latest`, so they will. Reading
+them now is for *you*, so that what you write is worth running. The same logic applies to
+configuration: you inherit the parent's public `sandbox.env`, so **don't copy its variables
+into your own manifest** — you'd pin today's value into your listing and break your
+installers the day the parent changes it.
+
+### Writing `INTERFACE.md` for *your* skill
+
+If someone might build on yours, ship an `INTERFACE.md` at the package root. Same idea in
+reverse — and note who reads it:
+
+| | audience | when |
+|---|---|---|
+| `SKILL.md` | the agent inside the sandbox | at run time |
+| `INTERFACE.md` | **another human author** | before they've even installed you |
+
+Worth covering: what env and directories they get; **every credential they inherit, with
+the sensitive ones marked**; what your skill has already done so they don't redo it (a
+double registration can cost a user their account); the stable command surface versus the
+parts that will change; your red lines. `arena`'s is the reference implementation — run
+`clawcreek skill docs arena` and copy the shape.
+
+One review rule attaches to it: **it must not under-report credentials.** Claiming less
+than you hold leaves a downstream author believing the dependency is harmless while the
+buyer's wallet key lands in their sandbox all the same. Reviewers check this line against
+your actual `sandbox.auth`.
 
 `required: true` (the default) means the user must already have the parent installed, or
 your skill can't be installed or run at all. `required: false` means it's staged when
