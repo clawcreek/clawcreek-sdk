@@ -6,8 +6,10 @@ import zipfile
 from pathlib import Path
 
 from clawcreek_sdk import (
+    DOCS_ACCESS_TIERS,
     MAX_FILE_BYTES,
     _STATUS_HELP,
+    _docs_render,
     _inherited_credentials,
     _market_line,
     _money,
@@ -167,6 +169,96 @@ def test_the_two_not_live_yet_statuses_say_so():
     assert "LIVE" in _STATUS_HELP["listed"]
 
 
+# ── `skill docs` rendering ────────────────────────────────────────────────────
+# The branchiest thing in the CLI, so it lives as a pure function with one test per
+# branch — same convention as _market_line / _inherited_credentials.
+
+def _payload(**kw) -> dict:
+    base = {"name": "Arena", "skill_id": "arena", "version": "latest",
+            "access": "interface", "files": [], "withheld": [], "truncated": False}
+    base.update(kw)
+    return base
+
+
+def test_docs_render_prints_every_file_with_its_path():
+    out = _docs_render(_payload(access="full", files=[
+        {"path": "INTERFACE.md", "content": "how to drive me\n"},
+        {"path": "SKILL.md", "content": "my manual"}]))
+    assert "INTERFACE.md" in out and "how to drive me" in out
+    assert "SKILL.md" in out and "my manual" in out
+
+
+def test_docs_render_leads_with_the_skill_it_is_describing():
+    out = _docs_render(_payload(access="full", files=[{"path": "SKILL.md", "content": "x"}]))
+    assert out.splitlines()[0] == "# Arena  (arena @ latest)  [full]"
+
+
+def test_docs_render_names_the_skill_even_when_it_failed():
+    """The header comes BEFORE the error on purpose — a bare `NoSuchKey` doesn't say
+    which skill it was about."""
+    out = _docs_render(_payload(error="NoSuchKey: arena/latest.tar.gz"))
+    assert out.startswith("# Arena  (arena @ latest)")
+    assert "NoSuchKey" in out
+
+
+def test_docs_render_survives_a_sparse_payload():
+    """The SDK is public and talks to whatever deployment the user points it at — one
+    older than this CLI may omit fields. A missing key must not be a traceback."""
+    out = _docs_render({})
+    assert "(unnamed)" in out and "?" in out
+
+
+def test_docs_render_survives_a_file_missing_its_fields():
+    out = _docs_render(_payload(access="full", files=[{}, {"path": "SKILL.md"}, "junk"]))
+    assert "SKILL.md" in out          # rendered what it could, dropped what it couldn't
+
+
+def test_docs_render_tells_an_uninstalled_reader_how_to_get_the_rest():
+    out = _docs_render(_payload(withheld=["SKILL.md", "reference/cli.md"]))
+    assert "no INTERFACE.md" in out
+    assert "Install it" in out and "reference/cli.md" in out
+
+
+def test_docs_render_never_suggests_a_flag_that_does_not_exist():
+    """There is no --full: the server picks the tier from the caller's installs. An
+    earlier version told people to re-run with it, which only yields an argparse error."""
+    for out in (_docs_render(_payload(withheld=["SKILL.md"])),
+                _docs_render(_payload(access="full", files=[{"path": "a.md", "content": "x"}],
+                                      withheld=["b.md"]))):
+        assert "--full" not in out
+
+
+def test_docs_render_does_not_dead_end_when_installing_would_not_help():
+    """Lower tier, nothing withheld → installing unlocks nothing. Saying only 'the author
+    didn't write one' leaves the reader with no next step."""
+    out = _docs_render(_payload(withheld=[]))
+    assert "no INTERFACE.md" in out
+    assert "ask the" in out or "market-show" in out
+
+
+def test_docs_render_distinguishes_an_empty_bundle_from_a_gated_one():
+    """`full` means nothing was held back — so an empty result is genuinely empty, and
+    must NOT read as 'install it to see more'."""
+    out = _docs_render(_payload(access="full", files=[], withheld=[]))
+    assert "no documentation in this bundle" in out
+    assert "Install it" not in out
+
+
+def test_docs_render_admits_truncation():
+    """Half a manual that looks whole is worse than none."""
+    out = _docs_render(_payload(access="full", truncated=True,
+                                files=[{"path": "SKILL.md", "content": "x"}]))
+    assert "truncated" in out
+
+
+def test_docs_access_tiers_are_the_only_two_the_renderer_branches_on():
+    """`_docs_render` treats anything != 'full' as the lower tier. That is only safe
+    because the server reports exactly these two — a private/unapproved listing is a 4xx
+    that dies in request() and never reaches here. If a third tier is ever added, this
+    fails and points at the branch that would silently mislabel it."""
+    assert DOCS_ACCESS_TIERS == ("interface", "full")
+
+
 if __name__ == "__main__":
     test_build_zip()
     test_build_zip_drops_build_junk_at_any_depth()
@@ -183,4 +275,15 @@ if __name__ == "__main__":
     test_inherited_credentials_tolerates_junk()
     test_every_submission_status_is_explained()
     test_the_two_not_live_yet_statuses_say_so()
+    test_docs_render_prints_every_file_with_its_path()
+    test_docs_render_leads_with_the_skill_it_is_describing()
+    test_docs_render_names_the_skill_even_when_it_failed()
+    test_docs_render_survives_a_sparse_payload()
+    test_docs_render_survives_a_file_missing_its_fields()
+    test_docs_render_tells_an_uninstalled_reader_how_to_get_the_rest()
+    test_docs_render_never_suggests_a_flag_that_does_not_exist()
+    test_docs_render_does_not_dead_end_when_installing_would_not_help()
+    test_docs_render_distinguishes_an_empty_bundle_from_a_gated_one()
+    test_docs_render_admits_truncation()
+    test_docs_access_tiers_are_the_only_two_the_renderer_branches_on()
     print("ok")

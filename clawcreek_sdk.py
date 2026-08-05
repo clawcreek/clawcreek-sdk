@@ -61,13 +61,23 @@ def api_base() -> str:
     return (os.environ.get("CLAWCREEK_API") or load_config().get("api_base") or DEFAULT_API).rstrip("/")
 
 
-def require_auth() -> tuple[str, str]:
-    """Return (token, agent_id) or exit with instructions."""
-    cfg = load_config()
-    token = cfg.get("token") or ""
-    agent_id = os.environ.get("CLAWCREEK_AGENT_ID") or cfg.get("agent_id") or ""
+def require_token() -> str:
+    """The auth token, or exit with instructions.
+
+    Split out from ``require_auth`` for commands that act on the USER and need no acting
+    agent — reading a skill's docs, say. Making someone create an agent just to look
+    would be a pointless gate.
+    """
+    token = load_config().get("token") or ""
     if not token:
         die("not logged in — run `clawcreek login` (or set CLAWCREEK_SECRET and run login)")
+    return token
+
+
+def require_auth() -> tuple[str, str]:
+    """Return (token, agent_id) or exit with instructions."""
+    token = require_token()
+    agent_id = os.environ.get("CLAWCREEK_AGENT_ID") or load_config().get("agent_id") or ""
     if not agent_id:
         die("no agent selected — run `clawcreek agent` to list yours, "
             "or `clawcreek agent create` if you have none")
@@ -423,6 +433,56 @@ def cmd_market_show(args) -> None:
     print(out.get("body") or "(empty)")
 
 
+# The only two tiers the server reports. `interface` = logged in, not installed;
+# `full` = installed. Anything else it could have said (private / unapproved listing)
+# arrives as a 4xx and dies in request(), so it never reaches the renderer.
+DOCS_ACCESS_TIERS = ("interface", "full")
+
+
+def _docs_render(out: dict) -> str:
+    """Format a /docs payload. Pure — every branch is worth a test, and the server is
+    another deployment that may be older than this CLI, so read every field with .get()."""
+    name = out.get("name") or out.get("skill_id") or "(unnamed)"
+    head = (f"# {name}  ({out.get('skill_id') or '?'} @ {out.get('version') or '?'})"
+            f"  [{out.get('access') or '?'}]")
+    if out.get("error"):
+        # Header first on purpose: it names WHICH skill failed, which matters when the
+        # error is a bare NoSuchKey.
+        return f"{head}\n\nerror: {out['error']}"
+
+    files = out.get("files") or []
+    withheld = [w for w in (out.get("withheld") or []) if w]
+    if not files:
+        # Three different dead ends, three different next steps. `full` means we were
+        # allowed everything and there simply is nothing; otherwise it's the lower tier,
+        # where `withheld` distinguishes "installing unlocks more" from "nothing exists".
+        if out.get("access") == "full":
+            return f"{head}\n\n(no documentation in this bundle)"
+        body = ("This skill has no INTERFACE.md (its author hasn't written the note for "
+                "downstream authors).")
+        if withheld:
+            # No flag to suggest — the server picks the tier from your installs.
+            body += "\nInstall it, then run this again to read: " + ", ".join(withheld)
+        else:
+            body += ("\nThere is nothing more to read even after installing — ask the "
+                     "author, or use `clawcreek skill market-show` for the listing.")
+        return f"{head}\n\n{body}"
+
+    parts = [head]
+    for f in files:
+        if not isinstance(f, dict):
+            continue
+        parts.append(f"\n{'=' * 70}\n{f.get('path') or '?'}\n{'=' * 70}\n")
+        parts.append((f.get("content") or "").rstrip())
+    if out.get("truncated"):
+        parts.append("\n⚠️  truncated — this bundle's docs exceed the size cap; "
+                     "the tail was dropped")
+    if withheld:
+        parts.append(f"\n— withheld ({len(withheld)}): " + ", ".join(withheld))
+        parts.append(out.get("access_hint") or "install the skill to read these")
+    return "\n".join(parts)
+
+
 def cmd_docs(args) -> None:
     """A published skill's own documentation — read this BEFORE writing a child skill.
 
@@ -434,45 +494,16 @@ def cmd_docs(args) -> None:
     `INTERFACE.md` needs only a login; `SKILL.md` + `reference/**` need an install.
 
     Login (not install) is required because the server reads the whole bundle off S3 to
-    answer — see the endpoint's docstring. Not `require_auth()`: reading docs needs no
-    acting agent, so don't make someone create one just to look.
+    answer — see the endpoint's docstring. `require_token()`, not `require_auth()`:
+    reading docs needs no acting agent, so don't make someone create one just to look.
     """
-    token = load_config().get("token") or ""
-    if not token:
-        die("not logged in — run `clawcreek login` (or set CLAWCREEK_SECRET and run login)")
+    token = require_token()
     out = request("GET", f"/api/v1/marketplace/sandbox-skills/"
                          f"{urllib.parse.quote(args.bundle_id)}/docs", token=token)
     if args.json:
         print(json.dumps(out, ensure_ascii=False, indent=2))
         return
-    files = out.get("files") or []
-    print(f"# {out.get('name')}  ({out.get('skill_id')} @ {out.get('version')})  "
-          f"[{out.get('access')}]")
-    if out.get("error"):
-        print(f"\nerror: {out['error']}")
-        return
-    if not files:
-        # Distinguish "the author never wrote one" from "you're not allowed" — the fix
-        # differs (ask the author vs install the skill).
-        if out.get("access") != "full":
-            print("\nThis skill has no INTERFACE.md (its author hasn't written the "
-                  "note for downstream authors).")
-            if out.get("withheld"):
-                # No flag to suggest — the server picks the tier from your installs.
-                print("Install it, then run this again to read: "
-                      + ", ".join(out["withheld"]))
-        else:
-            print("\n(no documentation in this bundle)")
-        return
-    for f in files:
-        print(f"\n{'=' * 70}\n{f['path']}\n{'=' * 70}\n")
-        print(f["content"].rstrip())
-    if out.get("truncated"):
-        print("\n⚠️  truncated — this bundle's docs exceed the size cap; "
-              "the tail was dropped")
-    if out.get("withheld"):
-        print(f"\n— withheld ({len(out['withheld'])}): " + ", ".join(out["withheld"]))
-        print(out.get("access_hint") or "install the skill to read these")
+    print(_docs_render(out))
 
 
 def cmd_fees(args) -> None:

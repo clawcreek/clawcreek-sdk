@@ -150,9 +150,14 @@ every skill with `sandbox:<bundle id>` on the card, `market-show` prints the exa
 `depends_on` line to copy:
 
 ```bash
-clawcreek skill market "arena"
-clawcreek skill market-show <listing-id>
+clawcreek skill market "arena"                      # cards show `sandbox:<bundle id>`
+clawcreek skill market-show listing-arena-quickstart
+#   listing id: listing-arena-quickstart
+#   sandbox:arena-quickstart          ← THIS is what depends_on wants
 ```
+
+The two ids are different strings. They coincide on a handful of hand-seeded listings, and
+on nothing you submit yourself — a form/SDK submission gets a UUID for its listing id.
 
 ### Read the parent's manual before you write a line
 
@@ -161,7 +166,7 @@ has *already done for you*, which credentials arrive with it, where its red line
 in the bundle. Read it first:
 
 ```bash
-clawcreek skill docs arena              # the bundle id, not the listing id
+clawcreek skill docs arena-quickstart    # the BUNDLE id — `docs listing-arena-quickstart` 404s
 ```
 
 Two tiers, and the server picks for you based on whether any of your agents has it
@@ -211,8 +216,8 @@ parts that will change; your red lines. `arena`'s is the reference implementatio
 
 One review rule attaches to it: **it must not under-report credentials.** Claiming less
 than you hold leaves a downstream author believing the dependency is harmless while the
-buyer's wallet key lands in their sandbox all the same. Reviewers check this line against
-your actual `sandbox.auth`.
+buyer's wallet key lands in their sandbox all the same. Human review reads it against your
+actual `sandbox.auth` — [docs/review.md, Stage 3](docs/review.md#stage-3--human-final-review).
 
 `required: true` (the default) means the user must already have the parent installed, or
 your skill can't be installed or run at all. `required: false` means it's staged when

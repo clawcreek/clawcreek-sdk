@@ -69,6 +69,22 @@ approve/reject. This can take longer (up to days). Authors on the platform's
 trusted list skip this stage only — the automated stages still apply to everyone,
 and a failed auto-review is honored for trusted authors too.
 
+Two things a human checks that no automated stage can:
+
+1. **`depends_on` must be justified.** Declaring a parent hands you *every* credential
+   that parent holds — including platform-injected secret-tier ones such as the agent's
+   wallet private key. Reaching those this way needs only this review, whereas declaring
+   the provider yourself needs a platform-verified listing, so the reviewer asks what in
+   your `SKILL.md` actually needs them. An unexplained dependency on a credential-bearing
+   skill is a rejection.
+2. **Your `INTERFACE.md` must not under-report credentials.** If your package ships one
+   (the note for authors who want to build on you — see
+   [AGENTS.md §6](../AGENTS.md#6-building-on-another-skill-depends_on)), the reviewer reads
+   it against your actual `sandbox.auth` and inherited-credential list. Claiming *less*
+   than you hold is the one that gets rejected: a downstream author reads it, believes the
+   dependency is harmless, and the buyer's wallet key lands in their sandbox anyway.
+   Overclaiming is just bluster — you'll be asked to fix the wording.
+
 ## Stage 4 — publish
 
 On approval the platform uploads the bundle to the immutable S3 shelf, verifies it
