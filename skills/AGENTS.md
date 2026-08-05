@@ -151,13 +151,15 @@ every skill with `sandbox:<bundle id>` on the card, `market-show` prints the exa
 
 ```bash
 clawcreek skill market "arena"                      # cards show `sandbox:<bundle id>`
-clawcreek skill market-show listing-arena-quickstart
-#   listing id: listing-arena-quickstart
-#   sandbox:arena-quickstart          ← THIS is what depends_on wants
+clawcreek skill market-show <listing-id>
+#   listing id: listing-arena-quickstart      ← what you passed in
+#   sandbox:arena-quickstart                  ← THIS is what depends_on wants
 ```
 
-The two ids are different strings. They coincide on a handful of hand-seeded listings, and
-on nothing you submit yourself — a form/SDK submission gets a UUID for its listing id.
+The two ids are different strings — the annotated output above is from `Agent Arena
+Quickstart`, a different skill from `arena`, and shows the two side by side. They coincide
+on a handful of hand-seeded listings and on nothing you submit yourself: a form/SDK
+submission gets a UUID for its listing id.
 
 ### Read the parent's manual before you write a line
 
@@ -166,7 +168,7 @@ has *already done for you*, which credentials arrive with it, where its red line
 in the bundle. Read it first:
 
 ```bash
-clawcreek skill docs arena-quickstart    # the BUNDLE id — `docs listing-arena-quickstart` 404s
+clawcreek skill docs arena      # takes the BUNDLE id; a listing id here just 404s
 ```
 
 Two tiers, and the server picks for you based on whether any of your agents has it

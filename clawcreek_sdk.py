@@ -459,13 +459,17 @@ def _docs_render(out: dict) -> str:
 
     files = out.get("files") or []
     withheld = [w for w in (out.get("withheld") or []) if w]
-    if not files and access not in DOCS_ACCESS_TIERS:
-        # An access tier we don't recognise — a newer backend, or a payload so empty we
-        # know nothing at all. Either way we cannot tell "there is no INTERFACE.md" from
-        # "you aren't allowed to see it", so say what we know and stop guessing.
-        return (f"{head}\n\nthis deployment reports an access tier this CLI doesn't "
-                f"understand (`{access}`) — upgrade the SDK (`uvx clawcreek@latest`) "
-                f"and try again")
+    # An access tier we don't recognise — a newer backend, or a payload so empty we know
+    # nothing at all. EVERY claim below about *why* something is absent is inferred from
+    # the tier, so none of them may be made here: not "the author didn't write one", and
+    # not "install it and you'll get the rest". Whatever files did arrive are real, so
+    # they still get rendered; only the explanations are withheld.
+    unknown_tier = access not in DOCS_ACCESS_TIERS
+    tier_note = (f"this deployment reports an access tier this CLI doesn't understand "
+                 f"(`{access}`), so it can't tell you what is missing or why — upgrade "
+                 f"the SDK (`uvx clawcreek@latest`)")
+    if not files and unknown_tier:
+        return f"{head}\n\n{tier_note}"
     if not files:
         # Three different dead ends, three different next steps. `full` means we were
         # allowed everything and there simply is nothing; otherwise it's the lower tier,
@@ -493,7 +497,10 @@ def _docs_render(out: dict) -> str:
                      "the tail was dropped")
     if withheld:
         parts.append(f"\n— withheld ({len(withheld)}): " + ", ".join(withheld))
-        parts.append(out.get("access_hint") or "install the skill to read these")
+        # "install the skill to read these" is a claim about WHY they're withheld, and
+        # that only follows from a tier we understand.
+        parts.append(tier_note if unknown_tier else
+                     (out.get("access_hint") or "install the skill to read these"))
     return "\n".join(parts)
 
 

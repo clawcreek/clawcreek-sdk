@@ -270,6 +270,33 @@ def test_an_unknown_access_tier_is_not_reported_as_a_missing_doc():
     assert "weird_new_tier" in out and "upgrade" in out.lower()
 
 
+def test_an_unknown_tier_does_not_promise_that_installing_unlocks_the_rest():
+    """The same mislabel, one branch over — and the branch the first version of this
+    tripwire missed, because it only ever passed `files=[]`.
+
+    With files present the renderer falls through to the trailing hint, which used to say
+    "install the skill to read these": another claim about WHY something is withheld,
+    inferred from a tier we don't understand. The files themselves are real, so they must
+    still be shown — it is only the explanation that has to be withheld.
+    """
+    out = _docs_render(_payload(access="weird_new_tier",
+                                files=[{"path": "INTERFACE.md", "content": "hi"}],
+                                withheld=["SKILL.md"]))
+    assert "INTERFACE.md" in out and "hi" in out      # real content still rendered
+    assert "install the skill to read these" not in out
+    assert "weird_new_tier" in out and "upgrade" in out.lower()
+
+
+def test_a_known_tier_still_gets_told_how_to_unlock_the_rest():
+    """The flip side of the guard above: suppressing the hint for EVERY tier would strip
+    the one actionable line the lower tier exists to deliver."""
+    out = _docs_render(_payload(access="interface",
+                                files=[{"path": "INTERFACE.md", "content": "hi"}],
+                                withheld=["SKILL.md"]))
+    assert "install the skill to read these" in out
+    assert "upgrade" not in out.lower()
+
+
 def test_the_recognised_tiers_are_the_ones_the_renderer_accepts():
     """The flip side: both known tiers must pass through to the normal messaging, or the
     guard above would reject everything and the CLI would tell every user to upgrade."""
@@ -306,5 +333,7 @@ if __name__ == "__main__":
     test_docs_render_distinguishes_an_empty_bundle_from_a_gated_one()
     test_docs_render_admits_truncation()
     test_an_unknown_access_tier_is_not_reported_as_a_missing_doc()
+    test_an_unknown_tier_does_not_promise_that_installing_unlocks_the_rest()
+    test_a_known_tier_still_gets_told_how_to_unlock_the_rest()
     test_the_recognised_tiers_are_the_ones_the_renderer_accepts()
     print("ok")
