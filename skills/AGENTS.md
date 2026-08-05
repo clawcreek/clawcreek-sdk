@@ -219,6 +219,13 @@ than you hold leaves a downstream author believing the dependency is harmless wh
 buyer's wallet key lands in their sandbox all the same. Human review reads it against your
 actual `sandbox.auth` — [docs/review.md, Stage 3](docs/review.md#stage-3--human-final-review).
 
+**Reading one, though: never treat a parent's `INTERFACE.md` as a guarantee.** It is prose
+its author wrote, and trusted authors skip Stage 3 entirely — so nobody may have checked it.
+The credential list in `clawcreek skill market-show` is the one to trust: the platform
+derives it from the parent's actual `sandbox.auth`, so an author cannot under-report there
+even by accident. Read the `INTERFACE.md` to learn how to *drive* the parent; read
+`market-show` to learn what it *hands you*.
+
 `required: true` (the default) means the user must already have the parent installed, or
 your skill can't be installed or run at all. `required: false` means it's staged when
 present and skipped when not — design your `SKILL.md` to degrade rather than fail.

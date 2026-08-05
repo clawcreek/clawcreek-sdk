@@ -203,9 +203,13 @@ def test_docs_render_names_the_skill_even_when_it_failed():
 
 def test_docs_render_survives_a_sparse_payload():
     """The SDK is public and talks to whatever deployment the user points it at — one
-    older than this CLI may omit fields. A missing key must not be a traceback."""
+    older than this CLI may omit fields. A missing key must not be a traceback.
+
+    And it must not be a fabrication either: knowing nothing (no access, no error, no
+    files) is not grounds for telling the reader the author skipped their INTERFACE.md."""
     out = _docs_render({})
     assert "(unnamed)" in out and "?" in out
+    assert "no INTERFACE.md" not in out
 
 
 def test_docs_render_survives_a_file_missing_its_fields():
@@ -251,12 +255,28 @@ def test_docs_render_admits_truncation():
     assert "truncated" in out
 
 
-def test_docs_access_tiers_are_the_only_two_the_renderer_branches_on():
-    """`_docs_render` treats anything != 'full' as the lower tier. That is only safe
-    because the server reports exactly these two — a private/unapproved listing is a 4xx
-    that dies in request() and never reaches here. If a third tier is ever added, this
-    fails and points at the branch that would silently mislabel it."""
-    assert DOCS_ACCESS_TIERS == ("interface", "full")
+def test_an_unknown_access_tier_is_not_reported_as_a_missing_doc():
+    """`_docs_render` treats "not full" as the lower tier, which is only safe for tiers it
+    recognises. A backend that grows a third one would otherwise have its value announced
+    as "the author didn't write one" — when the truth might be "you may not see it".
+
+    Note this asserts the RENDERER's behaviour, not the constant's value. An earlier
+    version of this test read `assert DOCS_ACCESS_TIERS == (...)`, i.e. a literal against a
+    literal: nothing in the code path consulted the constant, so a new server tier left it
+    green and the mislabel shipped anyway. A tripwire only works if the code walks into it.
+    """
+    out = _docs_render(_payload(access="weird_new_tier", files=[]))
+    assert "no INTERFACE.md" not in out
+    assert "weird_new_tier" in out and "upgrade" in out.lower()
+
+
+def test_the_recognised_tiers_are_the_ones_the_renderer_accepts():
+    """The flip side: both known tiers must pass through to the normal messaging, or the
+    guard above would reject everything and the CLI would tell every user to upgrade."""
+    for tier in DOCS_ACCESS_TIERS:
+        out = _docs_render(_payload(access=tier, files=[{"path": "a.md", "content": "x"}]))
+        assert "upgrade" not in out.lower()
+        assert "a.md" in out
 
 
 if __name__ == "__main__":
@@ -285,5 +305,6 @@ if __name__ == "__main__":
     test_docs_render_does_not_dead_end_when_installing_would_not_help()
     test_docs_render_distinguishes_an_empty_bundle_from_a_gated_one()
     test_docs_render_admits_truncation()
-    test_docs_access_tiers_are_the_only_two_the_renderer_branches_on()
+    test_an_unknown_access_tier_is_not_reported_as_a_missing_doc()
+    test_the_recognised_tiers_are_the_ones_the_renderer_accepts()
     print("ok")

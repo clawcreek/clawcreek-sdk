@@ -61,14 +61,15 @@ def api_base() -> str:
     return (os.environ.get("CLAWCREEK_API") or load_config().get("api_base") or DEFAULT_API).rstrip("/")
 
 
-def require_token() -> str:
+def require_token(cfg: dict | None = None) -> str:
     """The auth token, or exit with instructions.
 
     Split out from ``require_auth`` for commands that act on the USER and need no acting
     agent — reading a skill's docs, say. Making someone create an agent just to look
-    would be a pointless gate.
+    would be a pointless gate. ``cfg`` lets a caller that already read the config pass it
+    in rather than re-read the file.
     """
-    token = load_config().get("token") or ""
+    token = (cfg if cfg is not None else load_config()).get("token") or ""
     if not token:
         die("not logged in — run `clawcreek login` (or set CLAWCREEK_SECRET and run login)")
     return token
@@ -76,8 +77,9 @@ def require_token() -> str:
 
 def require_auth() -> tuple[str, str]:
     """Return (token, agent_id) or exit with instructions."""
-    token = require_token()
-    agent_id = os.environ.get("CLAWCREEK_AGENT_ID") or load_config().get("agent_id") or ""
+    cfg = load_config()
+    token = require_token(cfg)
+    agent_id = os.environ.get("CLAWCREEK_AGENT_ID") or cfg.get("agent_id") or ""
     if not agent_id:
         die("no agent selected — run `clawcreek agent` to list yours, "
             "or `clawcreek agent create` if you have none")
@@ -436,6 +438,10 @@ def cmd_market_show(args) -> None:
 # The only two tiers the server reports. `interface` = logged in, not installed;
 # `full` = installed. Anything else it could have said (private / unapproved listing)
 # arrives as a 4xx and dies in request(), so it never reaches the renderer.
+#
+# `_docs_render` CONSULTS this — deliberately, not decoratively. Treating "not full" as
+# "the lower tier" is only safe for values we recognise: an unknown tier would otherwise be
+# reported as "the author didn't write one" when the truth might be "you may not see it".
 DOCS_ACCESS_TIERS = ("interface", "full")
 
 
@@ -443,8 +449,9 @@ def _docs_render(out: dict) -> str:
     """Format a /docs payload. Pure — every branch is worth a test, and the server is
     another deployment that may be older than this CLI, so read every field with .get()."""
     name = out.get("name") or out.get("skill_id") or "(unnamed)"
+    access = out.get("access")
     head = (f"# {name}  ({out.get('skill_id') or '?'} @ {out.get('version') or '?'})"
-            f"  [{out.get('access') or '?'}]")
+            f"  [{access or '?'}]")
     if out.get("error"):
         # Header first on purpose: it names WHICH skill failed, which matters when the
         # error is a bare NoSuchKey.
@@ -452,11 +459,18 @@ def _docs_render(out: dict) -> str:
 
     files = out.get("files") or []
     withheld = [w for w in (out.get("withheld") or []) if w]
+    if not files and access not in DOCS_ACCESS_TIERS:
+        # An access tier we don't recognise — a newer backend, or a payload so empty we
+        # know nothing at all. Either way we cannot tell "there is no INTERFACE.md" from
+        # "you aren't allowed to see it", so say what we know and stop guessing.
+        return (f"{head}\n\nthis deployment reports an access tier this CLI doesn't "
+                f"understand (`{access}`) — upgrade the SDK (`uvx clawcreek@latest`) "
+                f"and try again")
     if not files:
         # Three different dead ends, three different next steps. `full` means we were
         # allowed everything and there simply is nothing; otherwise it's the lower tier,
         # where `withheld` distinguishes "installing unlocks more" from "nothing exists".
-        if out.get("access") == "full":
+        if access == "full":
             return f"{head}\n\n(no documentation in this bundle)"
         body = ("This skill has no INTERFACE.md (its author hasn't written the note for "
                 "downstream authors).")

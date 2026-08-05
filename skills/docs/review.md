@@ -85,6 +85,11 @@ Two things a human checks that no automated stage can:
    dependency is harmless, and the buyer's wallet key lands in their sandbox anyway.
    Overclaiming is just bluster — you'll be asked to fix the wording.
 
+Both are Stage 3 checks, so **trusted authors skip both** — don't read someone else's
+`INTERFACE.md` as vetted. What *is* always accurate is the credential list on the install
+dialog and in `clawcreek skill market-show`: the platform derives it from the skill's real
+`sandbox.auth`, not from anything an author typed in prose.
+
 ## Stage 4 — publish
 
 On approval the platform uploads the bundle to the immutable S3 shelf, verifies it
