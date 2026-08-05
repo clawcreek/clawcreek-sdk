@@ -61,13 +61,25 @@ def api_base() -> str:
     return (os.environ.get("CLAWCREEK_API") or load_config().get("api_base") or DEFAULT_API).rstrip("/")
 
 
+def require_token(cfg: dict | None = None) -> str:
+    """The auth token, or exit with instructions.
+
+    Split out from ``require_auth`` for commands that act on the USER and need no acting
+    agent — reading a skill's docs, say. Making someone create an agent just to look
+    would be a pointless gate. ``cfg`` lets a caller that already read the config pass it
+    in rather than re-read the file.
+    """
+    token = (cfg if cfg is not None else load_config()).get("token") or ""
+    if not token:
+        die("not logged in — run `clawcreek login` (or set CLAWCREEK_SECRET and run login)")
+    return token
+
+
 def require_auth() -> tuple[str, str]:
     """Return (token, agent_id) or exit with instructions."""
     cfg = load_config()
-    token = cfg.get("token") or ""
+    token = require_token(cfg)
     agent_id = os.environ.get("CLAWCREEK_AGENT_ID") or cfg.get("agent_id") or ""
-    if not token:
-        die("not logged in — run `clawcreek login` (or set CLAWCREEK_SECRET and run login)")
     if not agent_id:
         die("no agent selected — run `clawcreek agent` to list yours, "
             "or `clawcreek agent create` if you have none")
@@ -398,6 +410,8 @@ def cmd_market_show(args) -> None:
             print(f"  sandbox    : yes   bundle id: {bundle}")
             print(f"               → build on it with: "
                   f'"depends_on": [{{"id": "{bundle}", "required": true}}]')
+            # The description below is a sales line. The interface is in the bundle.
+            print(f"               → read its manual FIRST: clawcreek skill docs {bundle}")
         else:
             # Backend predates the sandbox_skill_id field. Say so, and warn off the
             # tempting substitute: the listing id is a DIFFERENT identifier and only
@@ -419,6 +433,75 @@ def cmd_market_show(args) -> None:
                   f"{'   ⚠️ SENSITIVE — spends your funds / acts as you' if sensitive else ''}")
     print("\n--- listing body ---")
     print(out.get("body") or "(empty)")
+
+
+def _docs_render(out: dict) -> str:
+    """Format a /docs payload.
+
+    Pure, so each branch is testable — the repo's convention for anything with output
+    worth getting right (`_market_line`, `_money`).
+
+    Everything it says is read off the payload rather than reasoned from the access tier.
+    `withheld` is the server stating what it held back, and the full tier always sends it
+    empty, so "is there more behind an install" is an observation, not a deduction. The
+    tier itself is printed in the header and otherwise unused: it's a label, and a label
+    is the thing most likely to gain a new value that this CLI has never heard of.
+    """
+    name = out.get("name") or out.get("skill_id") or "(unnamed)"
+    head = (f"# {name}  ({out.get('skill_id') or '?'} @ {out.get('version') or '?'})"
+            f"  [{out.get('access') or '?'}]")
+    if out.get("error"):
+        # Header first on purpose: it names WHICH skill failed, which matters when the
+        # error is a bare NoSuchKey.
+        return f"{head}\n\nerror: {out['error']}"
+
+    # .get() throughout: this is a public CLI pointed at whatever deployment the user
+    # names, so a payload from an older or newer backend must degrade, not traceback.
+    files = [f for f in (out.get("files") or []) if isinstance(f, dict)]
+    withheld = [w for w in (out.get("withheld") or []) if w]
+
+    if not files:
+        if withheld:
+            return (f"{head}\n\nNo INTERFACE.md — this author hasn't written the note for "
+                    f"downstream authors.\nInstall the skill to read what it does ship: "
+                    + ", ".join(withheld))
+        return (f"{head}\n\nNo documentation came back for this skill — ask its author, "
+                f"or see `clawcreek skill market-show` for the listing.")
+
+    parts = [head]
+    for f in files:
+        parts.append(f"\n{'=' * 70}\n{f.get('path') or '?'}\n{'=' * 70}\n")
+        parts.append((f.get("content") or "").rstrip())
+    if out.get("truncated"):
+        parts.append("\n⚠️  truncated — this bundle's docs exceed the size cap; "
+                     "the tail was dropped")
+    if withheld:
+        parts.append(f"\n— withheld ({len(withheld)}): " + ", ".join(withheld))
+        parts.append(out.get("access_hint") or "install the skill to read these")
+    return "\n".join(parts)
+
+
+def cmd_docs(args) -> None:
+    """A published skill's own documentation — read this BEFORE writing a child skill.
+
+    The marketplace description is a sales line; the real interface (how to drive its
+    CLI, what it already did for you, which credentials come with it) lives in the
+    bundle's markdown. Writing `depends_on` off the description alone is guesswork.
+
+    Two tiers, decided by the server from whether any of your agents has it installed:
+    `INTERFACE.md` needs only a login; `SKILL.md` + `reference/**` need an install.
+
+    Login (not install) is required because the server reads the whole bundle off S3 to
+    answer — see the endpoint's docstring. `require_token()`, not `require_auth()`:
+    reading docs needs no acting agent, so don't make someone create one just to look.
+    """
+    token = require_token()
+    out = request("GET", f"/api/v1/marketplace/sandbox-skills/"
+                         f"{urllib.parse.quote(args.bundle_id)}/docs", token=token)
+    if args.json:
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+        return
+    print(_docs_render(out))
 
 
 def cmd_fees(args) -> None:
@@ -579,12 +662,18 @@ def main() -> None:
                                           "(what you put in depends_on)")
     p.add_argument("listing_id")
     p.add_argument("--json", action="store_true")
+    p = ss.add_parser("docs", help="read a published skill's own docs by BUNDLE id — do "
+                                   "this before writing a skill that depends_on it")
+    p.add_argument("bundle_id", help="the bundle id from `market` / `market-show`, "
+                                     "NOT the listing id")
+    p.add_argument("--json", action="store_true")
 
     args = ap.parse_args()
     if args.cmd == "skill":
         {"init": cmd_init, "validate": cmd_validate, "publish": cmd_publish,
          "status": cmd_status, "fees": cmd_fees,
-         "market": cmd_market, "market-show": cmd_market_show}[args.skill_cmd](args)
+         "market": cmd_market, "market-show": cmd_market_show,
+         "docs": cmd_docs}[args.skill_cmd](args)
     else:
         {"login": cmd_login, "agent": cmd_agent, "whoami": cmd_whoami}[args.cmd](args)
 

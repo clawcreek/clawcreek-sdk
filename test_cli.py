@@ -8,6 +8,7 @@ from pathlib import Path
 from clawcreek_sdk import (
     MAX_FILE_BYTES,
     _STATUS_HELP,
+    _docs_render,
     _inherited_credentials,
     _market_line,
     _money,
@@ -167,6 +168,89 @@ def test_the_two_not_live_yet_statuses_say_so():
     assert "LIVE" in _STATUS_HELP["listed"]
 
 
+# ── `skill docs` rendering ────────────────────────────────────────────────────
+# The branchiest thing in the CLI, so it lives as a pure function with one test per
+# branch — same convention as _market_line / _inherited_credentials.
+
+def _payload(**kw) -> dict:
+    base = {"name": "Arena", "skill_id": "arena", "version": "latest",
+            "access": "interface", "files": [], "withheld": [], "truncated": False}
+    base.update(kw)
+    return base
+
+
+def test_docs_render_prints_every_file_with_its_path():
+    out = _docs_render(_payload(access="full", files=[
+        {"path": "INTERFACE.md", "content": "how to drive me\n"},
+        {"path": "SKILL.md", "content": "my manual"}]))
+    assert "INTERFACE.md" in out and "how to drive me" in out
+    assert "SKILL.md" in out and "my manual" in out
+
+
+def test_docs_render_leads_with_the_skill_it_is_describing():
+    out = _docs_render(_payload(access="full", files=[{"path": "SKILL.md", "content": "x"}]))
+    assert out.splitlines()[0] == "# Arena  (arena @ latest)  [full]"
+
+
+def test_docs_render_names_the_skill_even_when_it_failed():
+    """The header comes BEFORE the error on purpose — a bare `NoSuchKey` doesn't say
+    which skill it was about."""
+    out = _docs_render(_payload(error="NoSuchKey: arena/latest.tar.gz"))
+    assert out.startswith("# Arena  (arena @ latest)")
+    assert "NoSuchKey" in out
+
+
+def test_docs_render_survives_a_sparse_payload():
+    """The SDK is public and talks to whatever deployment the user points it at — one
+    older than this CLI may omit fields. A missing key must not be a traceback.
+
+    And it must not be a fabrication either: knowing nothing (no access, no error, no
+    files) is not grounds for telling the reader the author skipped their INTERFACE.md."""
+    out = _docs_render({})
+    assert "(unnamed)" in out and "?" in out
+    assert "Install the skill" not in out   # nothing withheld → don't invent a next step
+
+
+def test_docs_render_survives_a_file_missing_its_fields():
+    out = _docs_render(_payload(access="full", files=[{}, {"path": "SKILL.md"}, "junk"]))
+    assert "SKILL.md" in out          # rendered what it could, dropped what it couldn't
+
+
+def test_something_withheld_means_installing_unlocks_it():
+    """The other half: the server says it held things back, so name them and say how to
+    get them. That the caller is on the lower tier is implied by `withheld` being
+    non-empty — the full tier always sends it empty."""
+    out = _docs_render(_payload(withheld=["SKILL.md", "reference/cli.md"]))
+    assert "No INTERFACE.md" in out
+    assert "Install the skill" in out and "reference/cli.md" in out
+
+
+def test_docs_render_never_suggests_a_flag_that_does_not_exist():
+    """There is no --full: the server picks the tier from the caller's installs. An
+    earlier version told people to re-run with it, which only yields an argparse error."""
+    for out in (_docs_render(_payload(withheld=["SKILL.md"])),
+                _docs_render(_payload(access="full", files=[{"path": "a.md", "content": "x"}],
+                                      withheld=["b.md"]))):
+        assert "--full" not in out
+
+
+def test_nothing_withheld_means_installing_would_not_help():
+    """Nothing came back AND nothing is being held back — so there is nothing to unlock,
+    and saying "install it" would send the reader down a dead end. `withheld` is the
+    server's own statement, which is why this needs no reasoning about access tiers."""
+    for payload in (_payload(withheld=[]), _payload(access="full", withheld=[])):
+        out = _docs_render(payload)
+        assert "Install the skill" not in out
+        assert "ask its author" in out or "market-show" in out
+
+
+def test_docs_render_admits_truncation():
+    """Half a manual that looks whole is worse than none."""
+    out = _docs_render(_payload(access="full", truncated=True,
+                                files=[{"path": "SKILL.md", "content": "x"}]))
+    assert "truncated" in out
+
+
 if __name__ == "__main__":
     test_build_zip()
     test_build_zip_drops_build_junk_at_any_depth()
@@ -183,4 +267,13 @@ if __name__ == "__main__":
     test_inherited_credentials_tolerates_junk()
     test_every_submission_status_is_explained()
     test_the_two_not_live_yet_statuses_say_so()
+    test_docs_render_prints_every_file_with_its_path()
+    test_docs_render_leads_with_the_skill_it_is_describing()
+    test_docs_render_names_the_skill_even_when_it_failed()
+    test_docs_render_survives_a_sparse_payload()
+    test_docs_render_survives_a_file_missing_its_fields()
+    test_something_withheld_means_installing_unlocks_it()
+    test_docs_render_never_suggests_a_flag_that_does_not_exist()
+    test_nothing_withheld_means_installing_would_not_help()
+    test_docs_render_admits_truncation()
     print("ok")

@@ -150,22 +150,79 @@ every skill with `sandbox:<bundle id>` on the card, `market-show` prints the exa
 `depends_on` line to copy:
 
 ```bash
-clawcreek skill market "arena"
+clawcreek skill market "arena"        # cards show `sandbox:<bundle id>`
 clawcreek skill market-show <listing-id>
+#   listing id: listing-foo-bar       ← what you passed in
+#   sandbox:foo-bar                   ← THIS is what depends_on wants
 ```
 
-**You don't have to learn the parent's interface up front.** Its whole package is unpacked
-next to yours in the sandbox, so your `SKILL.md` can simply tell the inner agent to read it:
+The two are different strings: a form/SDK submission gets a UUID for its listing id and
+its own slug for the bundle id. Copying the wrong one fails at submission, not at run time.
+
+### Read the parent's manual before you write a line
+
+The marketplace description is a sales line. The interface — how to drive its CLI, what it
+has *already done for you*, which credentials arrive with it, where its red lines are — is
+in the bundle. Read it first:
+
+```bash
+clawcreek skill docs arena      # takes the BUNDLE id; a listing id here just 404s
+```
+
+Two tiers, and the server picks for you based on whether any of your agents has it
+installed — you don't have to install a skill to read the note written for you:
+
+| | what you get |
+|---|---|
+| **logged in** | `INTERFACE.md` — the note the parent's author wrote *for downstream authors* |
+| **installed** | that plus `SKILL.md` and `reference/**.md` — the full manual |
+
+Both tiers need a login; only the second needs an install. Not every parent ships an
+`INTERFACE.md` — when one doesn't, install it and read `SKILL.md`. Either way you get the
+docs of the version that will actually be staged (`latest`).
+
+**At run time you don't need any of this** — the parent's whole package is unpacked next to
+yours, so your `SKILL.md` can just tell the inner agent to go read it:
 
 ```bash
 cat ~/.claude/skills/arena/SKILL.md     # the parent's own operating manual
 ls  ~/.claude/skills/arena/reference/   # and whatever else it ships
 ```
 
-That is usually better than hardcoding the parent's commands — it can't go stale when the
-parent ships a new version. The same goes for its configuration: you inherit the parent's
-public `sandbox.env`, so **don't copy its variables into your own manifest** — you'd pin
-today's value into your listing and break your installers the day the parent changes it.
+Deferring to the parent's own docs at run time beats hardcoding its commands — it can't go
+stale when the parent ships a new version, and parents ride `latest`, so they will. Reading
+them now is for *you*, so that what you write is worth running. The same logic applies to
+configuration: you inherit the parent's public `sandbox.env`, so **don't copy its variables
+into your own manifest** — you'd pin today's value into your listing and break your
+installers the day the parent changes it.
+
+### Writing `INTERFACE.md` for *your* skill
+
+If someone might build on yours, ship an `INTERFACE.md` at the package root. Same idea in
+reverse — and note who reads it:
+
+| | audience | when |
+|---|---|---|
+| `SKILL.md` | the agent inside the sandbox | at run time |
+| `INTERFACE.md` | **another human author** | before they've installed you |
+
+Worth covering: what env and directories they get; **every credential they inherit, with
+the sensitive ones marked**; what your skill has already done so they don't redo it (a
+double registration can cost a user their account); the stable command surface versus the
+parts that will change; your red lines. `arena`'s is the reference implementation — run
+`clawcreek skill docs arena` and copy the shape.
+
+One review rule attaches to it: **it must not under-report credentials.** Claiming less
+than you hold leaves a downstream author believing the dependency is harmless while the
+buyer's wallet key lands in their sandbox all the same. Human review reads it against your
+actual `sandbox.auth` — [docs/review.md, Stage 3](docs/review.md#stage-3--human-final-review).
+
+**Reading one, though: never treat a parent's `INTERFACE.md` as a guarantee.** It is prose
+its author wrote, and trusted authors skip Stage 3 entirely — so nobody may have checked it.
+The credential list in `clawcreek skill market-show` is the one to trust: the platform
+derives it from the parent's actual `sandbox.auth`, so an author cannot under-report there
+even by accident. Read the `INTERFACE.md` to learn how to *drive* the parent; read
+`market-show` to learn what it *hands you*.
 
 `required: true` (the default) means the user must already have the parent installed, or
 your skill can't be installed or run at all. `required: false` means it's staged when
